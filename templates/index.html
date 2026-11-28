@@ -23,9 +23,9 @@
             --radius-xl: 24px;
             --radius-pill: 9999px;
 
-            --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-            --transition-fast: 150ms var(--ease-out);
-            --transition-med: 240ms var(--ease-out);
+            --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+            --transition-fast: 280ms var(--ease-out);
+            --transition-med: 420ms var(--ease-out);
         }
 
         [data-theme="dark"] {
@@ -129,11 +129,11 @@
            ANIMATIONS & MICRO-INTERACTIONS
            ===================================================================== */
         @keyframes fadeSlideIn {
-            from { opacity: 0; transform: translateY(12px) scale(0.992); }
+            from { opacity: 0; transform: translateY(14px) scale(0.99); }
             to { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes modalIn {
-            0% { opacity: 0; transform: scale(0.94) translateY(14px); }
+            0% { opacity: 0; transform: scale(0.93) translateY(18px); }
             100% { opacity: 1; transform: scale(1) translateY(0); }
         }
         @keyframes backdropFade {
@@ -141,7 +141,7 @@
             to { opacity: 1; }
         }
         @keyframes toastIn {
-            0% { opacity: 0; transform: translateX(24px) scale(0.95); }
+            0% { opacity: 0; transform: translateX(28px) scale(0.95); }
             100% { opacity: 1; transform: translateX(0) scale(1); }
         }
         @keyframes spin {
@@ -163,16 +163,16 @@
         .tab-panel { display: none; }
         .tab-panel.active {
             display: block;
-            animation: fadeSlideIn 340ms cubic-bezier(0.22, 1, 0.36, 1);
+            animation: fadeSlideIn 460ms var(--ease-out);
         }
-        .sub-panel { animation: fadeSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+        .sub-panel { animation: fadeSlideIn 360ms var(--ease-out); }
 
-        .tab-panel.active .kpi-card:nth-child(1) { animation: fadeSlideIn 300ms 20ms both cubic-bezier(0.22, 1, 0.36, 1); }
-        .tab-panel.active .kpi-card:nth-child(2) { animation: fadeSlideIn 300ms 60ms both cubic-bezier(0.22, 1, 0.36, 1); }
-        .tab-panel.active .kpi-card:nth-child(3) { animation: fadeSlideIn 300ms 100ms both cubic-bezier(0.22, 1, 0.36, 1); }
-        .tab-panel.active .kpi-card:nth-child(4) { animation: fadeSlideIn 300ms 140ms both cubic-bezier(0.22, 1, 0.36, 1); }
-        .tab-panel.active .kpi-card:nth-child(5) { animation: fadeSlideIn 300ms 180ms both cubic-bezier(0.22, 1, 0.36, 1); }
-        .tab-panel.active .kpi-card:nth-child(6) { animation: fadeSlideIn 300ms 220ms both cubic-bezier(0.22, 1, 0.36, 1); }
+        .tab-panel.active .kpi-card:nth-child(1) { animation: fadeSlideIn 440ms 40ms both var(--ease-out); }
+        .tab-panel.active .kpi-card:nth-child(2) { animation: fadeSlideIn 440ms 90ms both var(--ease-out); }
+        .tab-panel.active .kpi-card:nth-child(3) { animation: fadeSlideIn 440ms 140ms both var(--ease-out); }
+        .tab-panel.active .kpi-card:nth-child(4) { animation: fadeSlideIn 440ms 190ms both var(--ease-out); }
+        .tab-panel.active .kpi-card:nth-child(5) { animation: fadeSlideIn 440ms 240ms both var(--ease-out); }
+        .tab-panel.active .kpi-card:nth-child(6) { animation: fadeSlideIn 440ms 290ms both var(--ease-out); }
 
         /* Pipeline & Progress Bar */
         .progress-track {
@@ -313,6 +313,57 @@
         .log-row:last-child { border-bottom: none; }
         @media (max-width: 760px) {
             .log-row { grid-template-columns: 1fr; gap: 4px; }
+        }
+
+        /* Global Persistent Alert Banner (Below Header) */
+        .alert-banner-wrap {
+            max-width: 1480px;
+            width: 100%;
+            margin: 14px auto 0;
+            padding: 0 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .alert-banner-item {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-strong);
+            background: var(--bg-surface);
+            box-shadow: var(--shadow-md);
+            animation: fadeSlideIn 320ms var(--ease-out);
+        }
+        .alert-banner-item.alert-critical {
+            border-color: rgba(244, 63, 94, 0.55);
+            background: linear-gradient(90deg, var(--rose-soft), var(--bg-surface) 60%);
+        }
+        .alert-banner-item.alert-warning {
+            border-color: rgba(245, 158, 11, 0.55);
+            background: linear-gradient(90deg, var(--amber-soft), var(--bg-surface) 60%);
+        }
+        .alert-close-btn {
+            width: 28px;
+            height: 28px;
+            border-radius: var(--radius-xs);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            color: var(--text-secondary);
+            font-size: 16px;
+            line-height: 1;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+        }
+        .alert-close-btn:hover {
+            background: var(--rose);
+            color: #fff;
+            border-color: var(--rose);
         }
 
         /* =====================================================================
@@ -569,7 +620,11 @@
             border-radius: var(--radius-lg);
             padding: 20px;
             box-shadow: var(--shadow-sm);
-            transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+            transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+        }
+        .card:hover {
+            border-color: var(--border-strong);
+            box-shadow: var(--shadow-md);
         }
         .card-header {
             display: flex;
@@ -606,6 +661,18 @@
             transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
             white-space: nowrap;
         }
+        .btn::after {
+            content: '';
+            position: absolute;
+            top: 0; left: -120%;
+            width: 60%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+            transform: skewX(-20deg);
+            transition: left 560ms var(--ease-out);
+            pointer-events: none;
+        }
+        .btn:hover:not(:disabled)::after { left: 140%; }
+        .btn:hover:not(:disabled) { transform: translateY(-2px); }
         .btn:active:not(:disabled) { transform: scale(0.97); }
         .btn:disabled {
             opacity: 0.6;
@@ -689,15 +756,30 @@
             margin-bottom: 14px;
         }
         .kpi-card {
+            position: relative;
+            overflow: hidden;
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-md);
             padding: 15px 16px;
-            transition: transform var(--transition-fast), border-color var(--transition-fast);
+            box-shadow: var(--shadow-sm);
+            transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
         }
+        .kpi-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, var(--accent), #0ea5e9, var(--emerald));
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 360ms var(--ease-out);
+        }
+        .kpi-card:hover::before { transform: scaleX(1); }
         .kpi-card:hover {
-            transform: translateY(-2px);
-            border-color: var(--border-strong);
+            transform: translateY(-4px) scale(1.012);
+            border-color: var(--accent-glow);
+            box-shadow: var(--shadow-md);
         }
         .kpi-card.compact {
             background: var(--bg-elevated);
@@ -845,10 +927,11 @@
             vertical-align: middle;
         }
         .data-table tbody tr {
-            transition: background var(--transition-fast);
+            transition: background var(--transition-fast), box-shadow var(--transition-fast);
         }
         .data-table tbody tr:hover {
             background: var(--bg-elevated);
+            box-shadow: inset 3px 0 0 var(--accent);
         }
         .data-table tbody tr:last-child td { border-bottom: none; }
 
@@ -1025,10 +1108,14 @@
                 <button class="profile-btn" title="Profile & Extra Utilities" onclick="openProfileModal()">
                     <span class="avatar-dot">OP</span>
                     <span>Profile</span>
+                    <span id="profileAlertBadge" class="nav-badge hidden" style="margin-left:2px;">0</span>
                 </button>
             </div>
         </div>
     </header>
+
+    <!-- Persistent Top-of-Screen Alert Banner (Below Header, Manual Dismiss Only) -->
+    <div id="globalAlertBanner" class="alert-banner-wrap hidden" role="region" aria-label="Cargo Discrepancy and Delay Alerts"></div>
 
     <main class="main-container">
         <!-- ===============================================================
@@ -1085,6 +1172,20 @@
                         </div>
                     </div>
 
+                    <!-- Quick Samples Bar -->
+                    <div class="row-gap" style="margin-top:12px; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <span class="kpi-label" style="font-size:11px; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); font-weight:700;">⚡ Quick Samples:</span>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-53399780')">235-53399780 (Turkish UBN)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('065-4710-2484')">065-4710-2484 (Saudia IST)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56316061')">607-56316061 (Etihad MXP)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('077-59068973')">077-59068973 (EgyptAir LON)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('229-18148900')">229-18148900 (Kuwait KWI)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('098-32367930')">098-32367930 (Air India DXB)</button>
+                    </div>
+
                     <!-- Dynamic Radar Loader -->
                     <div id="loader" class="radar-card">
                         <div class="radar-box"></div>
@@ -1098,24 +1199,50 @@
                     <div id="singleErrorBox" class="hidden" style="margin-top:14px; padding:12px 14px; border-radius:var(--radius-sm); background:var(--rose-soft); color:var(--rose); font-size:13px;"></div>
                 </div>
 
-                <!-- Temporary Pre-Track Workspace UI (Auto-hides when real tracking data or loader is active) -->
+                <!-- System-Wide Executive KPIs & Filters (Auto-hides when single AWB tracking/result is active) -->
                 <div id="manualEmptyPlaceholder" class="stack sub-panel">
-                    <div class="grid-2" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
-                        <div class="card">
-                            <div class="badge badge-accent" style="margin-bottom:10px;">01 · Smart Prefix Routing</div>
-                            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">13 Major Airlines Supported</div>
-                            <p style="font-size:12.5px; color:var(--text-secondary);">Automatically identifies Air India (098), Lufthansa (020), Emirates (176), Turkish (235), Saudia (065), Qatar (157), Etihad (607), and more.</p>
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <div class="card-title">System-Wide Cargo Overview & KPIs</div>
+                                <div style="font-size:12px; color:var(--text-secondary);">Live metrics across all shipments, Google Sheets, carriers, and active alerts.</div>
+                            </div>
+                            <div class="row-gap">
+                                <span id="manualKpiMatchBadge" class="badge badge-neutral">0 shipments</span>
+                                <button class="btn btn-secondary btn-sm" onclick="loadManualSystemKpis()">Refresh KPIs</button>
+                            </div>
                         </div>
-                        <div class="card">
-                            <div class="badge badge-sky" style="margin-bottom:10px;">02 · 6-Hour Smart Cache</div>
-                            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">Instant Lookup & Anti-Ban</div>
-                            <p style="font-size:12.5px; color:var(--text-secondary);">Serves fresh records from SQLite within 6 hours to protect carrier portals, or check <em>Force Live Refresh</em> for an immediate live query.</p>
+
+                        <div class="filter-bar" style="margin-bottom:16px;">
+                            <select id="manualKpiCarrierFilter" class="select filter-select" onchange="renderManualSystemKpis()">
+                                <option value="ALL">All Carriers</option>
+                            </select>
+                            <select id="manualKpiSourceFilter" class="select filter-select" onchange="renderManualSystemKpis()">
+                                <option value="ALL">All Sources</option>
+                            </select>
+                            <select id="manualKpiStatusFilter" class="select filter-select" onchange="renderManualSystemKpis()">
+                                <option value="ALL">All Statuses</option>
+                                <option value="DELIVERED">DELIVERED</option>
+                                <option value="IN_TRANSIT">IN_TRANSIT</option>
+                                <option value="ACCEPTED">ACCEPTED</option>
+                                <option value="BOOKED">BOOKED</option>
+                                <option value="DEPARTED">DEPARTED</option>
+                                <option value="ARRIVED">ARRIVED</option>
+                                <option value="PENDING">PENDING</option>
+                                <option value="UNREACHABLE">UNREACHABLE</option>
+                                <option value="SKIPPED">SKIPPED</option>
+                                <option value="NOT_FOUND">NOT_FOUND</option>
+                                <option value="ERROR">ERROR</option>
+                            </select>
+                            <select id="manualKpiFlagFilter" class="select filter-select" onchange="renderManualSystemKpis()">
+                                <option value="ALL">All Alert Flags</option>
+                                <option value="DISCREPANCY">Pieces / Wt Loss</option>
+                                <option value="DELAYED_24H">Delayed 24h+</option>
+                            </select>
+                            <button class="btn btn-secondary btn-sm" onclick="clearManualKpiFilters()">Clear Filters</button>
                         </div>
-                        <div class="card">
-                            <div class="badge badge-emerald" style="margin-bottom:10px;">03 · Unified Telemetry</div>
-                            <div style="font-weight:700; font-size:15px; margin-bottom:4px;">Flights, Milestones & Ledger</div>
-                            <p style="font-size:12.5px; color:var(--text-secondary);">Every tracked AWB is normalized into flight segments, milestone events, and saved automatically to your Masterdata Ledger.</p>
-                        </div>
+
+                        <div class="kpi-grid" id="manualSystemKpis" style="margin-bottom:0;"></div>
                     </div>
 
                     <div class="card">
@@ -1153,6 +1280,18 @@
                             <button class="seg-btn" onclick="switchSingleSubTab('milestones', this)">Milestones</button>
                             <button class="seg-btn" onclick="switchSingleSubTab('raw', this)">Raw Data</button>
                         </div>
+                    </div>
+
+                    <!-- Airline Alert / Portal Banner -->
+                    <div id="singleAlertBanner" class="hidden" style="margin-bottom:14px; padding:12px 16px; border-radius:var(--radius-sm); background:rgba(59, 130, 246, 0.12); border-left:4px solid var(--accent); color:var(--text-primary); font-size:13px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <span style="font-size:18px;">ℹ️</span>
+                            <div>
+                                <strong style="display:block; font-size:13px; color:var(--accent-hover);">Carrier Portal Notification</strong>
+                                <span id="singleAlertMessage" style="color:var(--text-secondary); font-size:12px;"></span>
+                            </div>
+                        </div>
+                        <div id="singleAlertActions"></div>
                     </div>
 
                     <div class="kpi-grid-compact" id="singleResultKpis"></div>
@@ -1325,6 +1464,11 @@
                         <option value="NOT_FOUND">NOT_FOUND</option>
                         <option value="SKIPPED">SKIPPED</option>
                         <option value="ERROR">ERROR</option>
+                    </select>
+                    <select id="masterFlagFilter" class="select filter-select" style="min-width:145px;" onchange="renderMasterdataView()">
+                        <option value="ALL">All Alert Flags</option>
+                        <option value="DISCREPANCY">Pieces / Wt Loss</option>
+                        <option value="DELAYED_24H">Delayed 24h+</option>
                     </select>
                     <select id="masterCarrierFilter" class="select filter-select" onchange="renderMasterdataView()">
                         <option value="ALL">All Carriers</option>
@@ -1840,14 +1984,20 @@
             <div class="modal-body stack">
                 <div class="row-gap" style="justify-content:space-between;">
                     <div class="segmented">
-                        <button class="seg-btn active" onclick="switchProfileTab('logs', this)">System Logs</button>
+                        <button class="seg-btn active" onclick="switchProfileTab('alerts', this)">Active Alerts <span id="profileModalAlertCount" class="badge badge-rose" style="margin-left:4px;">0</span></button>
+                        <button class="seg-btn" onclick="switchProfileTab('logs', this)">System Logs</button>
                         <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (13)</button>
                         <button class="seg-btn" onclick="switchProfileTab('api', this)">API & Health</button>
                     </div>
-                    <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs()">Refresh Logs</button>
+                    <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs(); loadActiveAlerts();">Refresh</button>
                 </div>
 
-                <div id="profileTab-logs" class="stack" style="gap:12px;">
+                <div id="profileTab-alerts" class="stack" style="gap:10px;">
+                    <div style="font-size:12.5px; color:var(--text-secondary);">All active Cargo Loss / Discrepancy and 24h+ Delay alerts remain tracked here until the shipment is <strong>DELIVERED</strong>.</div>
+                    <div id="profileAlertsList" class="stack" style="gap:8px; max-height:390px; overflow-y:auto;"></div>
+                </div>
+
+                <div id="profileTab-logs" class="stack hidden" style="gap:12px;">
                     <div class="kpi-grid-compact" id="logKpiGrid" style="margin-bottom:0;"></div>
                     <div class="filter-bar" style="margin-bottom:0;">
                         <input id="logSearchInput" class="input search-box" placeholder="Search logs (AWB, carrier, error, chunk)..." oninput="renderFilteredLogs()" />
@@ -2081,6 +2231,7 @@
                 const json = await res.json();
                 if (!res.ok) throw new Error(json.detail || 'Tracking failed');
                 renderSingleResult(awb, json);
+                loadActiveAlerts();
             } catch (err) {
                 const errBox = document.getElementById('singleErrorBox');
                 errBox.textContent = err.message;
@@ -2126,14 +2277,18 @@
 
             // Flights
             const rawFlights = d.flights || d.flight_legs || d.flight_details || d.booking_segments || d.segments || ov.flights || [];
-            const flights = Array.isArray(rawFlights) ? rawFlights.map(f => ({
-                flight: f.flight_number || f.flight || f.flight_no || f.carrier_flight || '-',
-                origin: formatAirport(f.origin || f.departure_station || f.from || f.board_point),
-                destination: formatAirport(f.destination || f.arrival_station || f.to || f.off_point),
-                departure: f.actual_departure || f.scheduled_departure || f.departure_time || f.etd || f.atd || f.flight_date || '-',
-                arrival: f.actual_arrival || f.scheduled_arrival || f.arrival_time || f.eta || f.ata || '-',
-                status: f.status || f.flight_status || f.aircraft_type || '-'
-            })) : [];
+            const flights = Array.isArray(rawFlights) ? rawFlights.map(f => {
+                const segOrigin = f.origin || (f.segment && f.segment.includes('-') ? f.segment.split('-')[0].trim() : null) || f.departure_station || f.from || f.board_point;
+                const segDest = f.destination || (f.segment && f.segment.includes('-') ? f.segment.split('-')[1].trim() : null) || f.arrival_station || f.to || f.off_point;
+                return {
+                    flight: f.flight_number || f.flight || f.flight_no || f.carrier_flight || '-',
+                    origin: formatAirport(segOrigin),
+                    destination: formatAirport(segDest),
+                    departure: f.actual_departure || f.scheduled_departure || f.departure_time || f.etd || f.atd || f.flight_date || '-',
+                    arrival: f.actual_arrival || f.scheduled_arrival || f.arrival_time || f.eta || f.ata || '-',
+                    status: f.status || f.approval_status || f.flight_status || f.aircraft_type || '-'
+                };
+            }) : [];
 
             // Milestones
             let rawEvents = d.milestones || d.events || d.status_history || d.milestone_plan || d.tracking_history || [];
@@ -2157,6 +2312,7 @@
             if (ph) ph.classList.add('hidden');
             const data = payload.data || {};
             const norm = extractNormalizedPayload(data);
+            const ov = (data.overview && typeof data.overview === 'object') ? data.overview : {};
             currentSingleAwb = norm.awb !== '-' ? norm.awb : awb;
             document.getElementById('resultCard').classList.remove('hidden');
             document.getElementById('awbDisplay').textContent = currentSingleAwb;
@@ -2171,6 +2327,44 @@
                 cacheBadge.classList.remove('hidden');
             } else {
                 cacheBadge.classList.add('hidden');
+            }
+
+            // Direct links / Airline Alert Banner
+            const alertBannerEl = document.getElementById('singleAlertBanner');
+            const isUnreachable = norm.status === 'UNREACHABLE' || norm.status === 'ERROR' || norm.status === 'NOT_FOUND';
+            const alertBannerText = (data.raw_data && data.raw_data.alert_banner) ||
+                (data.raw_data && data.raw_data.reason) ||
+                (isUnreachable ? `Carrier Anti-Bot Defense (PerimeterX Active): Turkish Cargo blocked automated background requests. Direct airline portal link is ready below.` : null) ||
+                (ov.latest_activity && ov.latest_activity.includes('Delivery Order Ready') ? 'Delivery Order Ready - The delivery order is ready; you can make the payment.' : null);
+
+            if (alertBannerEl) {
+                if (alertBannerText) {
+                    alertBannerEl.classList.remove('hidden');
+                    const titleEl = alertBannerEl.querySelector('strong');
+                    if (titleEl) {
+                        titleEl.textContent = isUnreachable ? '⚠️ Airline Anti-Bot Protection Active (PerimeterX Challenge)' : 'Carrier Portal Notification';
+                        titleEl.style.color = isUnreachable ? 'var(--amber)' : 'var(--accent-hover)';
+                    }
+                    alertBannerEl.style.background = isUnreachable ? 'rgba(245, 158, 11, 0.12)' : 'rgba(59, 130, 246, 0.12)';
+                    alertBannerEl.style.borderLeft = isUnreachable ? '4px solid var(--amber)' : '4px solid var(--accent)';
+                    document.getElementById('singleAlertMessage').textContent = alertBannerText;
+                    
+                    const actionsEl = document.getElementById('singleAlertActions');
+                    if (actionsEl) {
+                        const ttUrl = (data.raw_data && data.raw_data.track_trace_url) || 'https://www.track-trace.com/aircargo';
+                        const cleanDigits = currentSingleAwb.replace(/[^\d]/g, '');
+                        const serialNum = cleanDigits.length >= 11 ? cleanDigits.slice(3) : cleanDigits;
+                        const tkUrl = (data.raw_data && data.raw_data.turkish_cargo_url) || 
+                            ((norm.carrier.includes('Turkish') || currentSingleAwb.startsWith('235')) ? `https://www.turkishcargo.com/en/cargo-tracking?awbPrefix=235&awbNumber=${serialNum}` : null);
+                        let btns = `<a href="${ttUrl}" target="_blank" class="btn btn-secondary btn-sm" style="font-size:11.5px; text-decoration:none;">🌐 Track on Track-Trace ↗</a>`;
+                        if (tkUrl) {
+                            btns += ` <a href="${tkUrl}" target="_blank" class="btn btn-primary btn-sm" style="font-size:11.5px; text-decoration:none; margin-left:6px;">✈️ Open Turkish Cargo Portal ↗</a>`;
+                        }
+                        actionsEl.innerHTML = btns;
+                    }
+                } else {
+                    alertBannerEl.classList.add('hidden');
+                }
             }
 
             document.getElementById('singleResultKpis').innerHTML = `
@@ -2388,6 +2582,7 @@
             document.getElementById('masterSourceFilter').value = 'ALL';
             document.getElementById('masterOriginFilter').value = 'ALL';
             document.getElementById('masterDestFilter').value = 'ALL';
+            if (document.getElementById('masterFlagFilter')) document.getElementById('masterFlagFilter').value = 'ALL';
             document.getElementById('masterSortBy').value = 'updated_desc';
             renderMasterdataView();
         }
@@ -2434,6 +2629,7 @@
             const src = document.getElementById('masterSourceFilter').value;
             const orig = document.getElementById('masterOriginFilter').value;
             const dest = document.getElementById('masterDestFilter').value;
+            const flagF = document.getElementById('masterFlagFilter') ? document.getElementById('masterFlagFilter').value : 'ALL';
             const sortBy = document.getElementById('masterSortBy').value;
 
             let filtered = masterRecords.filter(r => {
@@ -2443,6 +2639,8 @@
                 if (masterView === 'unreachable' && !['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes(rst)) return false;
 
                 if (st !== 'ALL' && rst !== st) return false;
+                if (flagF === 'DISCREPANCY' && !r.discrepancy_flag) return false;
+                if (flagF === 'DELAYED_24H' && !r.is_delayed_24h) return false;
                 if (car !== 'ALL' && r.carrier_name !== car) return false;
                 const rSrc = r.source_sheet_label || (r.added_via === 'sheet' ? r.source_sheet_id : 'Manual / Central');
                 if (src !== 'ALL' && rSrc !== src) return false;
@@ -2486,7 +2684,11 @@
                             <td>${escHtml(r.source || '-')} → ${escHtml(r.destination || '-')}</td>
                             <td class="mono">${escHtml(r.flight_code || '-')}</td>
                             <td class="mono">${escHtml(getRecordPiecesDisplay(r))} / ${escHtml(r.gross_weight ?? '-')}</td>
-                            <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
+                            <td>
+                                <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
+                                ${r.discrepancy_flag ? '<span class="badge badge-rose" style="margin-left:4px;">Claim Alert</span>' : ''}
+                                ${r.is_delayed_24h ? '<span class="badge badge-amber" style="margin-left:4px;">Delayed 24h+</span>' : ''}
+                            </td>
                             <td><span class="badge badge-neutral">${escHtml(rSrc)}</span></td>
                             <td class="mono" style="font-size:11px; color:var(--text-muted);">${escHtml((r.last_updated_at || '').slice(0, 16))}</td>
                             <td><button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button></td>
@@ -3264,10 +3466,110 @@
             `).join('');
         }
 
+        let manualKpiRecords = [];
+        let manualSystemSheetMeta = { enabled_sheets: 0, total_sheets: 0, autopilot_running: false, interval_minutes: 60 };
+
+        async function loadManualSystemKpis() {
+            try {
+                const [ledgerRes, queueRes, apRes] = await Promise.all([
+                    fetch('/api/v1/ledger?limit=5000'),
+                    fetch('/api/v1/sheets/queue?limit=1'),
+                    fetch('/api/v1/sheets/autopilot/status'),
+                ]);
+                const ledgerData = await ledgerRes.json();
+                const queueData = await queueRes.json();
+                const apData = await apRes.json();
+
+                manualKpiRecords = ledgerData.records || [];
+                const qk = queueData.kpis || {};
+                manualSystemSheetMeta = {
+                    enabled_sheets: qk.enabled_sheets ?? 0,
+                    total_sheets: qk.total_sheets ?? 0,
+                    autopilot_running: !!apData.is_running,
+                    interval_minutes: apData.interval_minutes || 60,
+                };
+                populateManualKpiFilters();
+                renderManualSystemKpis();
+            } catch (e) {}
+        }
+
+        function populateManualKpiFilters() {
+            const cSel = document.getElementById('manualKpiCarrierFilter');
+            const sSel = document.getElementById('manualKpiSourceFilter');
+            if (!cSel || !sSel) return;
+
+            const carriers = [...new Set(manualKpiRecords.map(r => r.carrier_name).filter(Boolean))].sort();
+            const prevC = cSel.value;
+            cSel.innerHTML = `<option value="ALL">All Carriers (${carriers.length})</option>` +
+                carriers.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+            if (carriers.includes(prevC)) cSel.value = prevC;
+
+            const sources = [...new Set(manualKpiRecords.map(r => r.source_sheet_label || (r.added_via === 'sheet' ? r.source_sheet_id : 'Manual / Central')).filter(Boolean))].sort();
+            const prevS = sSel.value;
+            sSel.innerHTML = `<option value="ALL">All Sources (${sources.length})</option>` +
+                sources.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('');
+            if (sources.includes(prevS)) sSel.value = prevS;
+        }
+
+        function clearManualKpiFilters() {
+            document.getElementById('manualKpiCarrierFilter').value = 'ALL';
+            document.getElementById('manualKpiSourceFilter').value = 'ALL';
+            document.getElementById('manualKpiStatusFilter').value = 'ALL';
+            document.getElementById('manualKpiFlagFilter').value = 'ALL';
+            renderManualSystemKpis();
+        }
+
+        function renderManualSystemKpis() {
+            const grid = document.getElementById('manualSystemKpis');
+            if (!grid) return;
+
+            const car = document.getElementById('manualKpiCarrierFilter')?.value || 'ALL';
+            const src = document.getElementById('manualKpiSourceFilter')?.value || 'ALL';
+            const st = document.getElementById('manualKpiStatusFilter')?.value || 'ALL';
+            const flg = document.getElementById('manualKpiFlagFilter')?.value || 'ALL';
+
+            const rows = manualKpiRecords.filter(r => {
+                const rst = (r.status || '').toUpperCase();
+                if (car !== 'ALL' && r.carrier_name !== car) return false;
+                const rSrc = r.source_sheet_label || (r.added_via === 'sheet' ? r.source_sheet_id : 'Manual / Central');
+                if (src !== 'ALL' && rSrc !== src) return false;
+                if (st !== 'ALL' && rst !== st) return false;
+                if (flg === 'DISCREPANCY' && !r.discrepancy_flag) return false;
+                if (flg === 'DELAYED_24H' && !r.is_delayed_24h) return false;
+                return true;
+            });
+
+            const total = rows.length;
+            const delivered = rows.filter(r => (r.status || '').toUpperCase() === 'DELIVERED').length;
+            const unreachable = rows.filter(r => ['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes((r.status || '').toUpperCase())).length;
+            const pending = rows.filter(r => (r.status || '').toUpperCase() === 'PENDING').length;
+            const active = total - delivered - unreachable;
+            const totalWt = rows.reduce((a, r) => a + (parseFloat(r.gross_weight) || 0), 0);
+            const totalPcs = rows.reduce((a, r) => a + getRecordPieces(r), 0);
+            const discrepancyCnt = rows.filter(r => r.discrepancy_flag).length;
+            const delayedCnt = rows.filter(r => r.is_delayed_24h).length;
+            const carriersCnt = new Set(rows.map(r => r.carrier_name).filter(Boolean)).size;
+            const rate = total ? Math.round((delivered / total) * 100) : 0;
+
+            const badge = document.getElementById('manualKpiMatchBadge');
+            if (badge) badge.textContent = `${total} shipments`;
+
+            grid.innerHTML = `
+                <div class="kpi-card"><div class="kpi-label">Total Shipments</div><div class="kpi-value">${total}</div><div class="kpi-sub">${carriersCnt} active carriers</div></div>
+                <div class="kpi-card"><div class="kpi-label">Active / On-The-Way</div><div class="kpi-value" style="color:var(--sky)">${active}</div><div class="kpi-sub">${pending} pending first track</div></div>
+                <div class="kpi-card"><div class="kpi-label">Delivered</div><div class="kpi-value" style="color:var(--emerald)">${delivered}</div><div class="kpi-sub">${rate}% delivery rate</div></div>
+                <div class="kpi-card"><div class="kpi-label">Unreachable / Err</div><div class="kpi-value" style="color:var(--rose)">${unreachable}</div><div class="kpi-sub">Quarantined AWBs</div></div>
+                <div class="kpi-card"><div class="kpi-label">Total Gross Weight</div><div class="kpi-value">${totalWt.toFixed(1)} <span style="font-size:13px;">kg</span></div><div class="kpi-sub">${totalPcs.toLocaleString()} total pieces</div></div>
+                <div class="kpi-card"><div class="kpi-label">Claim Discrepancies</div><div class="kpi-value" style="color:var(--rose)">${discrepancyCnt}</div><div class="kpi-sub">Pieces / Wt loss</div></div>
+                <div class="kpi-card"><div class="kpi-label">Delayed 24h+</div><div class="kpi-value" style="color:var(--amber)">${delayedCnt}</div><div class="kpi-sub">Same status ≥ 24h</div></div>
+                <div class="kpi-card"><div class="kpi-label">Google Sheets</div><div class="kpi-value">${manualSystemSheetMeta.enabled_sheets} <span style="font-size:14px; color:var(--text-muted);">/ ${manualSystemSheetMeta.total_sheets}</span></div><div class="kpi-sub">Auto: ${manualSystemSheetMeta.autopilot_running ? 'ON (' + manualSystemSheetMeta.interval_minutes + 'm)' : 'OFF'}</div></div>
+            `;
+        }
+
         function switchProfileTab(tab, btn) {
             btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            ['logs', 'carriers', 'api'].forEach(k => {
+            ['alerts', 'logs', 'carriers', 'api'].forEach(k => {
                 document.getElementById(`profileTab-${k}`).classList.toggle('hidden', k !== tab);
             });
         }
@@ -3405,6 +3707,7 @@
                                 <div><strong>Direction / Transition:</strong> ${escHtml(record.direction_transition || '-')}</div>
                                 <div><strong>Latest Activity:</strong> ${escHtml(record.latest_activity || record.latest_event || '-')}</div>
                                 <div><strong>Latest Location:</strong> ${escHtml(record.latest_location || '-')}</div>
+                                ${record.baseline_pieces || record.baseline_weight_kg ? `<div><strong>Original Baseline:</strong> <span class="mono">${escHtml(record.baseline_pieces ?? '-')} pcs / ${escHtml(record.baseline_weight_kg ?? '-')} kg</span></div>` : ''}
                             </div>
                         </div>
                         <div class="card" style="background:var(--bg-elevated); padding:14px;">
@@ -3466,14 +3769,134 @@
         }
 
         /* =====================================================================
+           GLOBAL PERSISTENT ALERT BANNER (Discrepancies & 24h Delays)
+           ===================================================================== */
+        let activeAlertsCache = [];
+        let persistentAlertsCache = [];
+
+        async function loadActiveAlerts() {
+            try {
+                const res = await fetch('/api/v1/alerts/active');
+                const data = await res.json();
+                activeAlertsCache = data.alerts || [];
+                persistentAlertsCache = data.persistent_alerts || activeAlertsCache;
+                const pCount = data.persistent_count ?? persistentAlertsCache.length;
+
+                const pBadge = document.getElementById('profileAlertBadge');
+                if (pBadge) {
+                    pBadge.textContent = pCount;
+                    pBadge.classList.toggle('hidden', pCount === 0);
+                }
+                const mBadge = document.getElementById('profileModalAlertCount');
+                if (mBadge) mBadge.textContent = pCount;
+
+                renderGlobalAlertBanner();
+                renderProfileAlerts();
+            } catch (e) {}
+        }
+
+        function renderProfileAlerts() {
+            const listEl = document.getElementById('profileAlertsList');
+            if (!listEl) return;
+            if (!persistentAlertsCache.length) {
+                listEl.innerHTML = `<div class="empty-state" style="padding:28px;">No active non-delivered alerts. All shipments are clear.</div>`;
+                return;
+            }
+            listEl.innerHTML = persistentAlertsCache.map(a => {
+                const isCrit = a.severity === 'CRITICAL' || a.alert_type === 'CARGO_DISCREPANCY';
+                const badge = isCrit
+                    ? '<span class="badge badge-rose">CLAIM · CARGO LOSS</span>'
+                    : '<span class="badge badge-amber">DELAYED 24H+</span>';
+                return `
+                    <div class="card" style="background:var(--bg-elevated); padding:12px 14px;">
+                        <div class="row-gap" style="justify-content:space-between;">
+                            <div class="row-gap">
+                                ${badge}
+                                <strong class="mono">${escHtml(a.awb_no)}</strong>
+                                <span style="font-size:12px; color:var(--text-secondary);">${escHtml(a.carrier_name || '')}</span>
+                                <span class="badge badge-neutral">${escHtml(a.current_status || 'ACTIVE')}</span>
+                            </div>
+                            <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal'); inspectAlertAwb('${escHtml(a.awb_no)}')">Inspect</button>
+                        </div>
+                        <div style="font-size:12.5px; margin-top:6px;">${escHtml(a.title)}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderGlobalAlertBanner() {
+            const wrap = document.getElementById('globalAlertBanner');
+            if (!wrap) return;
+            if (!activeAlertsCache.length) {
+                wrap.classList.add('hidden');
+                wrap.innerHTML = '';
+                return;
+            }
+            wrap.classList.remove('hidden');
+            wrap.innerHTML = activeAlertsCache.map(a => {
+                const isCrit = a.severity === 'CRITICAL' || a.alert_type === 'CARGO_DISCREPANCY';
+                const cls = isCrit ? 'alert-critical' : 'alert-warning';
+                const typeBadge = isCrit
+                    ? '<span class="badge badge-rose">CLAIM ALERT · CARGO LOSS</span>'
+                    : '<span class="badge badge-amber">DELAYED 24H+</span>';
+                const d = a.details || {};
+                const extra = isCrit
+                    ? (d.location ? `Last loc: ${d.location}` : '')
+                    : (d.route ? `${d.route} · Flight: ${d.flight_code || '-'}` : '');
+                return `
+                    <div class="alert-banner-item ${cls}" data-alert-id="${a.id}">
+                        <div class="row-gap" style="gap:10px; flex:1;">
+                            ${typeBadge}
+                            <strong class="mono" style="font-size:13.5px;">${escHtml(a.awb_no)}</strong>
+                            <span style="font-size:12.5px; color:var(--text-secondary);">${escHtml(a.carrier_name || '')}</span>
+                            <span style="font-size:13px; font-weight:600;">${escHtml(a.title)}</span>
+                            ${extra ? `<span class="mono" style="font-size:11.5px; color:var(--text-muted);">(${escHtml(extra)})</span>` : ''}
+                        </div>
+                        <div class="row-gap">
+                            <button class="btn btn-secondary btn-sm" onclick="inspectAlertAwb('${escHtml(a.awb_no)}')">Inspect</button>
+                            <button class="alert-close-btn" title="Dismiss Alert" aria-label="Dismiss Alert" onclick="dismissAlert(${a.id})">×</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function dismissAlert(alertId) {
+            try {
+                const res = await fetch(`/api/v1/alerts/${alertId}/dismiss`, { method: 'POST' });
+                if (res.ok) {
+                    activeAlertsCache = activeAlertsCache.filter(a => a.id !== alertId);
+                    renderGlobalAlertBanner();
+                    showToast('Alert dismissed.');
+                }
+            } catch (e) {}
+        }
+
+        async function inspectAlertAwb(awbNo) {
+            let rec = masterRecords.find(r => r.awb_no === awbNo);
+            if (!rec) {
+                try {
+                    const res = await fetch(`/api/v1/ledger?search=${encodeURIComponent(awbNo)}&limit=10`);
+                    const data = await res.json();
+                    rec = (data.records || []).find(r => r.awb_no === awbNo) || (data.records || [])[0];
+                } catch (e) {}
+            }
+            if (rec) openInspectModal(rec);
+            else showToast(`No ledger record found for ${awbNo}`);
+        }
+
+        /* =====================================================================
            INIT (NO AUTO-TRACKING ON PAGE LOAD)
            ===================================================================== */
         window.addEventListener('DOMContentLoaded', () => {
             initTheme();
             loadAppSettingsState();
             initManualPlaceholder();
+            loadManualSystemKpis();
+            loadActiveAlerts();
             loadSystemProblems();
             setInterval(pollSafeRunner, 5000);
+            setInterval(loadActiveAlerts, 30000);
         });
     </script>
 </body>

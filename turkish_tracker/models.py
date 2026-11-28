@@ -12,6 +12,8 @@ class TurkishFlightLeg(BaseModel):
     eta: Optional[str] = Field(None, description="Estimated Time of Arrival, e.g. 17.09.2026 10:45")
     etd: Optional[str] = Field(None, description="Estimated Time of Departure, e.g. 17.09.2026 06:30")
     segment: Optional[str] = Field(None, description="Routing sector, e.g. DEL-IST, IST-LHR")
+    origin: Optional[str] = Field(None, description="Origin airport code")
+    destination: Optional[str] = Field(None, description="Destination airport code")
     pieces: Optional[int] = Field(None, description="Package piece count on leg")
     weight: Optional[str] = Field(None, description="Weight on leg, e.g. 470 kg, 200 kg")
     volume: Optional[str] = Field(None, description="Stated volume on leg, e.g. 5.14, 2")
@@ -23,6 +25,8 @@ class TurkishMilestone(BaseModel):
     status: str = Field(..., description="Status milestone, e.g. BKD, MAN, DEP, ARR, RCF, DLV")
     station: Optional[str] = Field(None, description="Airport station code")
     details: Optional[str] = Field(None, description="Milestone descriptive text")
+    pieces: Optional[int] = Field(None, description="Piece count associated with milestone")
+    weight: Optional[str] = Field(None, description="Weight associated with milestone")
 
 
 class TurkishOverview(BaseModel):

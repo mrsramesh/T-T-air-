@@ -165,11 +165,33 @@ class MasterLedgerManager:
                 ("added_via", "TEXT DEFAULT 'manual'"),
                 ("sheet_added_date", "TEXT"),
                 ("unreachable_reason", "TEXT"),
+                ("baseline_pieces", "INTEGER"),
+                ("baseline_weight_kg", "REAL"),
+                ("status_changed_at", "TEXT"),
+                ("is_delayed_24h", "INTEGER DEFAULT 0"),
+                ("discrepancy_flag", "INTEGER DEFAULT 0"),
             ]
             for col_name, col_type in migrations:
                 if col_name not in existing_cols:
                     conn.execute(f"ALTER TABLE master_awb_ledger ADD COLUMN {col_name} {col_type};")
 
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS shipment_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                awb_clean TEXT NOT NULL,
+                awb_no TEXT NOT NULL,
+                carrier_name TEXT,
+                alert_type TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'WARNING',
+                title TEXT NOT NULL,
+                details_json TEXT,
+                is_dismissed INTEGER NOT NULL DEFAULT 0,
+                dismissed_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_active ON shipment_alerts(is_dismissed, alert_type);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_status ON master_awb_ledger(status);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_updated ON master_awb_ledger(last_updated_at);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_sheet_date ON master_awb_ledger(sheet_added_date);")
@@ -345,12 +367,201 @@ class MasterLedgerManager:
             return "No Active Route (AWB Not Found)"
         return f"{orig or '---'} ➔ {dest or '---'}"
 
+    @staticmethod
+    def _parse_weight_kg(val: Any) -> Optional[float]:
+        """Extracts numeric weight in kg from strings like '2002.0 KG' or floats."""
+        if val is None:
+            return None
+        s = str(val).strip()
+        if not s or s in ("---", "-", "N/A", "None"):
+            return None
+        import re as _re
+        m = _re.search(r"([0-9]+(?:\.[0-9]+)?)", s.replace(",", ""))
+        if not m:
+            return None
+        try:
+            w = float(m.group(1))
+            return w if w > 0 else None
+        except ValueError:
+            return None
+
+    def _upsert_shipment_alert(
+        self,
+        conn: sqlite3.Connection,
+        awb_clean: str,
+        awb_no: str,
+        carrier_name: str,
+        alert_type: str,
+        severity: str,
+        title: str,
+        details: Dict[str, Any],
+        now_iso: str,
+        reopen_if_dismissed: bool = False,
+    ):
+        """
+        Creates or updates a shipment alert without duplicating.
+        If an alert was manually dismissed (is_dismissed = 1), it stays dismissed
+        across refreshes unless reopen_if_dismissed=True AND a new change occurred.
+        """
+        details_str = json.dumps(details)
+        existing = conn.execute(
+            "SELECT id, is_dismissed, title FROM shipment_alerts WHERE awb_clean = ? AND alert_type = ? ORDER BY id DESC LIMIT 1",
+            (awb_clean, alert_type),
+        ).fetchone()
+        if existing:
+            new_dismissed = existing["is_dismissed"]
+            if reopen_if_dismissed and existing["is_dismissed"] == 1 and existing["title"] != title:
+                new_dismissed = 0
+            conn.execute(
+                """
+                UPDATE shipment_alerts
+                SET awb_no = ?, carrier_name = ?, severity = ?, title = ?, details_json = ?,
+                    is_dismissed = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (awb_no, carrier_name, severity, title, details_str, new_dismissed, now_iso, existing["id"]),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO shipment_alerts (
+                    awb_clean, awb_no, carrier_name, alert_type, severity, title, details_json, is_dismissed, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (awb_clean, awb_no, carrier_name, alert_type, severity, title, details_str, now_iso, now_iso),
+            )
+
+    @sqlite_retry()
+    def get_active_alerts(self) -> Dict[str, Any]:
+        """
+        Evaluates 24h stagnation and returns:
+        - alerts: undismissed alerts (for the top-of-screen banner)
+        - persistent_alerts / persistent_count: all alerts for non-DELIVERED shipments
+          (maintained on the Profile badge until the shipment is DELIVERED).
+        """
+        self.evaluate_stagnant_shipments()
+        with self._get_connection() as conn:
+            rows = conn.execute("""
+                SELECT a.* FROM shipment_alerts a
+                LEFT JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
+                WHERE a.is_dismissed = 0
+                  AND UPPER(COALESCE(m.status, '')) != 'DELIVERED'
+                ORDER BY CASE a.severity WHEN 'CRITICAL' THEN 0 ELSE 1 END, a.updated_at DESC
+            """).fetchall()
+            alerts = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["details"] = json.loads(d["details_json"]) if d.get("details_json") else {}
+                except Exception:
+                    d["details"] = {}
+                alerts.append(d)
+
+            p_rows = conn.execute("""
+                SELECT a.*, m.status AS current_status, m.source AS origin, m.destination AS destination
+                FROM shipment_alerts a
+                INNER JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
+                WHERE UPPER(COALESCE(m.status, '')) != 'DELIVERED'
+                  AND a.id IN (
+                      SELECT MAX(id) FROM shipment_alerts GROUP BY awb_clean, alert_type
+                  )
+                ORDER BY CASE a.severity WHEN 'CRITICAL' THEN 0 ELSE 1 END, a.updated_at DESC
+            """).fetchall()
+            persistent_alerts = []
+            for r in p_rows:
+                d = dict(r)
+                try:
+                    d["details"] = json.loads(d["details_json"]) if d.get("details_json") else {}
+                except Exception:
+                    d["details"] = {}
+                persistent_alerts.append(d)
+
+            return {
+                "total": len(alerts),
+                "discrepancy_count": sum(1 for a in alerts if a["alert_type"] == "CARGO_DISCREPANCY"),
+                "delayed_24h_count": sum(1 for a in alerts if a["alert_type"] == "STUCK_24H"),
+                "alerts": alerts,
+                "persistent_count": len(persistent_alerts),
+                "persistent_alerts": persistent_alerts,
+            }
+
+    @sqlite_retry()
+    def dismiss_alert(self, alert_id: int) -> bool:
+        """Marks an alert as manually dismissed by the user."""
+        now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                "UPDATE shipment_alerts SET is_dismissed = 1, dismissed_at = ?, updated_at = ? WHERE id = ?",
+                (now_iso, now_iso, alert_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    @sqlite_retry()
+    def evaluate_stagnant_shipments(self, threshold_hours: float = 24.0) -> int:
+        """Flags active non-delivered shipments whose status has not changed for >= 24 hours."""
+        now_dt = datetime.now()
+        now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        excluded = ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING")
+        flagged = 0
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT awb_clean, awb_no, carrier_name, status, latest_location, latest_activity,
+                       flight_code, source, destination, first_tracked_at, status_changed_at, is_delayed_24h
+                FROM master_awb_ledger
+                WHERE UPPER(status) NOT IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                """
+            ).fetchall()
+            for r in rows:
+                ref_ts = r["status_changed_at"] or r["first_tracked_at"]
+                if not ref_ts:
+                    continue
+                try:
+                    ref_dt = datetime.strptime(ref_ts[:19], "%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    continue
+                hours_elapsed = (now_dt - ref_dt).total_seconds() / 3600.0
+                if hours_elapsed >= threshold_hours:
+                    if not r["is_delayed_24h"]:
+                        conn.execute(
+                            "UPDATE master_awb_ledger SET is_delayed_24h = 1 WHERE awb_clean = ?",
+                            (r["awb_clean"],),
+                        )
+                    loc = r["latest_location"] or r["source"] or "Transit"
+                    self._upsert_shipment_alert(
+                        conn=conn,
+                        awb_clean=r["awb_clean"],
+                        awb_no=r["awb_no"],
+                        carrier_name=r["carrier_name"] or "",
+                        alert_type="STUCK_24H",
+                        severity="WARNING",
+                        title=f"Delayed {int(hours_elapsed)}h+ at {loc} (Status: {r['status']})",
+                        details={
+                            "status": r["status"],
+                            "stagnant_hours": round(hours_elapsed, 1),
+                            "location": loc,
+                            "flight_code": r["flight_code"],
+                            "route": f"{r['source'] or '-'} -> {r['destination'] or '-'}",
+                            "latest_activity": r["latest_activity"],
+                            "status_changed_at": ref_ts,
+                        },
+                        now_iso=now_iso,
+                    )
+                    flagged += 1
+                elif r["is_delayed_24h"]:
+                    conn.execute(
+                        "UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?",
+                        (r["awb_clean"],),
+                    )
+            conn.commit()
+        return flagged
+
     @sqlite_retry()
     def upsert_record(self, record: UnifiedTrackingRecord) -> Dict[str, Any]:
         """
         Upserts a single UnifiedTrackingRecord.
-        If AWB already exists, updates latest status, flights, and last_updated_at in place.
-        Maintains first_tracked_at and increments tracked_count.
+        Detects pieces/weight discrepancies for airline claims and tracks 24h status stagnation.
         """
         clean_key = self._clean_awb_key(record.awb)
         if not clean_key:
@@ -366,6 +577,7 @@ class MasterLedgerManager:
         pkg_display = f"{record.pieces} pcs" if record.pieces is not None else "---"
         gross_wt = record.weight or "---"
         vol_wt = record.volume or "---"
+        new_wt_kg = self._parse_weight_kg(gross_wt)
 
         carrier_code = record.carrier_code or ""
         prefix = record.carrier_prefix or (clean_key[:3] if len(clean_key) >= 3 else "")
@@ -376,17 +588,137 @@ class MasterLedgerManager:
         dest = record.destination or "---"
         latest_act = record.latest_activity or record.status_detail or "---"
         raw_json_str = json.dumps(record.raw_data or {}) if record.raw_data else None
+        new_loc = record.latest_location or dest
+
+        discrepancy_detected = False
+        discrepancy_msg = None
 
         with self._get_connection() as conn:
+            prev = conn.execute(
+                """
+                SELECT package_pieces, gross_weight, baseline_pieces, baseline_weight_kg,
+                       status, latest_activity, status_changed_at, first_tracked_at, discrepancy_flag
+                FROM master_awb_ledger WHERE awb_clean = ?
+                """,
+                (clean_key,),
+            ).fetchone()
+
+            baseline_pcs = pkg_pieces if (pkg_pieces is not None and pkg_pieces > 0) else None
+            baseline_wt = new_wt_kg
+            status_changed_at = now_iso
+            is_delayed_24h = 0
+            discrepancy_flag = 0
+
+            if prev:
+                prev_pcs = prev["package_pieces"]
+                prev_wt_kg = self._parse_weight_kg(prev["gross_weight"])
+                b_pcs = prev["baseline_pieces"] or (prev_pcs if (prev_pcs is not None and prev_pcs > 0) else None)
+                b_wt = prev["baseline_weight_kg"] or prev_wt_kg
+
+                baseline_pcs = b_pcs if b_pcs is not None else baseline_pcs
+                baseline_wt = b_wt if b_wt is not None else baseline_wt
+                discrepancy_flag = prev["discrepancy_flag"] or 0
+
+                # 1. Pieces / Weight Discrepancy Check (against previous or baseline)
+                ref_pcs = b_pcs if b_pcs is not None else prev_pcs
+                ref_wt = b_wt if b_wt is not None else prev_wt_kg
+
+                pcs_changed = (
+                    ref_pcs is not None and ref_pcs > 0
+                    and pkg_pieces is not None and pkg_pieces > 0
+                    and pkg_pieces != ref_pcs
+                )
+                wt_changed = (
+                    ref_wt is not None and ref_wt > 0
+                    and new_wt_kg is not None and new_wt_kg > 0
+                    and abs(new_wt_kg - ref_wt) > 0.1
+                )
+
+                if pcs_changed or wt_changed:
+                    discrepancy_detected = True
+                    discrepancy_flag = 1
+                    parts = []
+                    if pcs_changed:
+                        parts.append(f"Pieces: {ref_pcs} -> {pkg_pieces}")
+                    if wt_changed:
+                        parts.append(f"Weight: {ref_wt} kg -> {new_wt_kg} kg")
+                    discrepancy_msg = " | ".join(parts)
+                    self._upsert_shipment_alert(
+                        conn=conn,
+                        awb_clean=clean_key,
+                        awb_no=record.awb,
+                        carrier_name=record.carrier_name or "",
+                        alert_type="CARGO_DISCREPANCY",
+                        severity="CRITICAL",
+                        title=f"Cargo Loss / Discrepancy Detected ({discrepancy_msg})",
+                        details={
+                            "prev_pieces": ref_pcs,
+                            "new_pieces": pkg_pieces,
+                            "prev_weight_kg": ref_wt,
+                            "new_weight_kg": new_wt_kg,
+                            "status": record.status,
+                            "location": new_loc,
+                            "summary": discrepancy_msg,
+                        },
+                        now_iso=now_iso,
+                        reopen_if_dismissed=True,
+                    )
+
+                # 2. 24-Hour Same-Status Stagnation Check (excluding DELIVERED & terminal error states)
+                prev_status = (prev["status"] or "").upper()
+                new_status = (record.status or "").upper()
+                prev_act = prev["latest_activity"] or ""
+                prev_changed_at = prev["status_changed_at"] or prev["first_tracked_at"] or now_iso
+
+                if new_status != prev_status or (latest_act != "---" and latest_act != prev_act):
+                    status_changed_at = now_iso
+                    is_delayed_24h = 0
+                    # Auto-resolve any active STUCK_24H alert since shipment moved
+                    conn.execute(
+                        "UPDATE shipment_alerts SET is_dismissed = 1, dismissed_at = ?, updated_at = ? WHERE awb_clean = ? AND alert_type = 'STUCK_24H' AND is_dismissed = 0",
+                        (now_iso, now_iso, clean_key),
+                    )
+                else:
+                    status_changed_at = prev_changed_at
+                    if new_status not in ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"):
+                        try:
+                            ref_dt = datetime.strptime(prev_changed_at[:19], "%Y-%m-%d %H:%M:%S")
+                            hrs = (datetime.now() - ref_dt).total_seconds() / 3600.0
+                            if hrs >= 24.0:
+                                is_delayed_24h = 1
+                                self._upsert_shipment_alert(
+                                    conn=conn,
+                                    awb_clean=clean_key,
+                                    awb_no=record.awb,
+                                    carrier_name=record.carrier_name or "",
+                                    alert_type="STUCK_24H",
+                                    severity="WARNING",
+                                    title=f"Delayed {int(hrs)}h+ at {new_loc} (Status: {record.status})",
+                                    details={
+                                        "status": record.status,
+                                        "stagnant_hours": round(hrs, 1),
+                                        "location": new_loc,
+                                        "flight_code": fl_code,
+                                        "route": f"{source} -> {dest}",
+                                        "latest_activity": latest_act,
+                                        "status_changed_at": prev_changed_at,
+                                    },
+                                    now_iso=now_iso,
+                                )
+                        except Exception:
+                            pass
+
             conn.execute("""
             INSERT INTO master_awb_ledger (
                 awb_clean, awb_no, customer_name, package_pieces, package_display,
                 gross_weight, volume_weight, iata, iata_prefix, carrier_name, carrier_code,
                 flight_code, source, destination, direction_transition, status,
                 status_detail, latest_activity, latest_location, first_tracked_at,
-                last_updated_at, tracked_count, raw_payload_json
+                last_updated_at, tracked_count, raw_payload_json,
+                baseline_pieces, baseline_weight_kg, status_changed_at, is_delayed_24h, discrepancy_flag
             ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?,
+                ?, ?, ?, ?, ?
             )
             ON CONFLICT(awb_clean) DO UPDATE SET
                 awb_no = excluded.awb_no,
@@ -412,15 +744,32 @@ class MasterLedgerManager:
                 latest_location = excluded.latest_location,
                 last_updated_at = excluded.last_updated_at,
                 tracked_count = master_awb_ledger.tracked_count + 1,
-                raw_payload_json = COALESCE(excluded.raw_payload_json, master_awb_ledger.raw_payload_json);
+                raw_payload_json = COALESCE(excluded.raw_payload_json, master_awb_ledger.raw_payload_json),
+                baseline_pieces = COALESCE(master_awb_ledger.baseline_pieces, excluded.baseline_pieces),
+                baseline_weight_kg = COALESCE(master_awb_ledger.baseline_weight_kg, excluded.baseline_weight_kg),
+                status_changed_at = excluded.status_changed_at,
+                is_delayed_24h = excluded.is_delayed_24h,
+                discrepancy_flag = CASE WHEN excluded.discrepancy_flag = 1 THEN 1 ELSE master_awb_ledger.discrepancy_flag END;
             """, (
                 clean_key, record.awb, customer, pkg_pieces, pkg_display,
                 gross_wt, vol_wt, iata_display, prefix, record.carrier_name, carrier_code,
                 fl_code, source, dest, direction, record.status,
-                record.status_detail, latest_act, record.latest_location or dest,
-                now_iso, now_iso, raw_json_str
+                record.status_detail, latest_act, new_loc,
+                now_iso, now_iso, raw_json_str,
+                baseline_pcs, baseline_wt, status_changed_at, is_delayed_24h, discrepancy_flag
             ))
             conn.commit()
+
+        if discrepancy_detected and discrepancy_msg:
+            try:
+                from bulk_tracker.notifier import notifier
+                notifier.send_alert_async(
+                    f"CARGO CLAIM ALERT: {record.awb}",
+                    f"{record.carrier_name} ({record.awb}) discrepancy detected: {discrepancy_msg} at {new_loc}",
+                    level="error",
+                )
+            except Exception:
+                pass
 
         return self.get_record_by_awb(clean_key) or {}
 

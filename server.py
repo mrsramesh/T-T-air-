@@ -867,6 +867,24 @@ def test_alert(payload: AlertTestRequest):
     }
 
 
+@app.get("/api/v1/alerts/active", tags=["Alerts & Notifications"])
+def get_active_shipment_alerts():
+    """Returns all undismissed Cargo Discrepancy (pieces/weight loss) & 24h Delay alerts."""
+    return {
+        "status": "success",
+        **master_ledger.get_active_alerts(),
+    }
+
+
+@app.post("/api/v1/alerts/{alert_id}/dismiss", tags=["Alerts & Notifications"])
+def dismiss_shipment_alert(alert_id: int):
+    """Manually dismisses a persistent shipment alert banner item."""
+    ok = master_ledger.dismiss_alert(alert_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
+    return {"status": "success", "dismissed_id": alert_id}
+
+
 @app.get("/api/v1/system/problems", tags=["System Diagnostics"])
 def get_system_problems():
     """
@@ -959,6 +977,31 @@ def get_system_problems():
             "affected": "bulk_tracker/autopilot.py",
             "description": str(ap_st.get("last_error")),
             "mitigation": "Check Google Sheet URL accessibility and System Logs in Profile.",
+        })
+
+    # 4b. Active Cargo Discrepancies & 24h Stagnation Alerts
+    active_alerts_data = master_ledger.get_active_alerts()
+    if active_alerts_data.get("discrepancy_count", 0) > 0:
+        problems.append({
+            "id": "RUNTIME-CARGO-DISCREPANCY",
+            "title": f"{active_alerts_data['discrepancy_count']} Cargo Pieces/Weight Loss Alert(s)",
+            "severity": "P0",
+            "category": "runtime",
+            "status": "CLAIM_ACTION_REQUIRED",
+            "affected": "master_awb_ledger / shipment_alerts",
+            "description": "One or more shipments showed a change/drop in total pieces or gross weight between tracking updates. Review top banner and initiate airline claim if cargo is missing.",
+            "mitigation": "Inspect affected AWB(s) from the top alert banner and dismiss manually after claim review.",
+        })
+    if active_alerts_data.get("delayed_24h_count", 0) > 0:
+        problems.append({
+            "id": "RUNTIME-DELAYED-24H",
+            "title": f"{active_alerts_data['delayed_24h_count']} Shipment(s) Stuck on Same Status ≥ 24 Hours",
+            "severity": "P1",
+            "category": "runtime",
+            "status": "DELAY_FLAGGED",
+            "affected": "master_awb_ledger / shipment_alerts",
+            "description": "Active non-delivered shipments have remained on the exact same status/airport for 24+ hours (possible transit hold or missed flight connection).",
+            "mitigation": "Escalate with the airline station shown in the top alert banner or Masterdata Delayed 24h+ filter.",
         })
 
     # 5. Core Architectural & Scraper Risks (from system audit)
