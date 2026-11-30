@@ -1573,6 +1573,9 @@
                             </select>
                         </div>
                         <span id="autopilotCountdownBadge" class="badge badge-neutral">Manual Mode</span>
+                        <label class="row-gap" style="font-size:12px; color:var(--text-secondary); cursor:pointer; margin-right:4px;">
+                            <input id="safeForceRefresh" type="checkbox" onchange="previewSafePlan()" /> Force Re-track
+                        </label>
                         <button id="previewPlanBtn" class="btn btn-secondary btn-sm" onclick="previewSafePlan()">Preview Plan</button>
                         <button id="safeTrackStartBtn" class="btn btn-emerald btn-sm" onclick="startSafeChunked()">Start Safe Chunked Run</button>
                         <button id="safeTrackStopBtn" class="btn btn-danger btn-sm hidden" onclick="stopSafeChunked()">Stop Safe Run</button>
@@ -2323,7 +2326,12 @@
 
             const cacheBadge = document.getElementById('singleCacheBadge');
             if (payload.cached) {
-                cacheBadge.textContent = `Cached (${payload.cache_age_minutes || 0}m ago)`;
+                const remMin = payload.remaining_minutes || 0;
+                const remH = Math.floor(remMin / 60);
+                const remM = remMin % 60;
+                const remStr = remH > 0 ? `${remH}h ${remM}m left` : `${remM}m left`;
+                cacheBadge.textContent = `Cached (${payload.cache_age_minutes || 0}m ago · ⏱ ${remStr})`;
+                cacheBadge.title = payload.cache_message || `Cached from carrier. Next live track in ${remStr}.`;
                 cacheBadge.classList.remove('hidden');
             } else {
                 cacheBadge.classList.add('hidden');
@@ -3022,25 +3030,47 @@
             }
         }
 
-        async function previewSafePlan() {
+        async function previewSafePlan(forceOverride = null) {
             const chunk_size = parseInt(document.getElementById('settingsChunkSize').value || '6', 10);
             const min_delay_min = parseFloat(document.getElementById('settingsMinDelay').value || '2');
             const max_delay_min = parseFloat(document.getElementById('settingsMaxDelay').value || '7');
+            const force_check = document.getElementById('safeForceRefresh');
+            if (forceOverride !== null && force_check) {
+                force_check.checked = forceOverride;
+            }
+            const force_refresh = force_check ? force_check.checked : false;
             showToast('Building Safe Tracking Plan...');
             try {
-                const res = await fetch(`/api/v1/sheets/safe-track/plan?chunk_size=${chunk_size}&min_delay_min=${min_delay_min}&max_delay_min=${max_delay_min}`);
+                const res = await fetch(`/api/v1/sheets/safe-track/plan?chunk_size=${chunk_size}&min_delay_min=${min_delay_min}&max_delay_min=${max_delay_min}&force_refresh=${force_refresh}`);
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || 'Failed to build plan');
                 const p = data.plan || {};
                 document.getElementById('safePlanBox').classList.remove('hidden');
+
+                let bypassBtnHtml = '';
+                if (p.skipped_cooldown_6h > 0) {
+                    bypassBtnHtml = `<div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; margin-top:8px;">
+                        <button class="btn btn-warning btn-sm" onclick="previewSafePlan(true)">⚡ Bypass Cache & Force Re-track All ${p.skipped_cooldown_6h} Now</button>
+                    </div>`;
+                }
+
                 document.getElementById('safePlanGrid').innerHTML = `
                     <div class="kpi-card compact"><div class="kpi-label">Ready To Track</div><div class="kpi-value" style="color:var(--sky)">${p.supported_to_track ?? 0}</div><div class="kpi-sub">Supported AWBs</div></div>
-                    <div class="kpi-card compact"><div class="kpi-label">6h Cache Skipped</div><div class="kpi-value" style="color:var(--emerald)">${p.skipped_cooldown_6h ?? 0}</div><div class="kpi-sub">Already fresh</div></div>
+                    <div class="kpi-card compact">
+                        <div class="kpi-label">6h Cache Skipped</div>
+                        <div class="kpi-value" style="color:var(--emerald); display:flex; align-items:baseline; justify-content:space-between; gap:6px;">
+                            <span>${p.skipped_cooldown_6h ?? 0}</span>
+                            ${p.cache_remaining_str ? `<span style="font-size:11px; font-weight:700; color:var(--emerald); background:rgba(16,185,129,0.14); padding:2px 7px; border-radius:6px; border:1px solid rgba(16,185,129,0.3); white-space:nowrap; letter-spacing:0.2px;">⏱ ${escHtml(p.cache_remaining_str)}</span>` : ''}
+                        </div>
+                        <div class="kpi-sub" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${p.skipped_cooldown_6h > 0 ? (p.cache_remaining_str ? `Next live tracking unlocks at ${escHtml(p.cache_earliest_next_at || '')} (${escHtml(p.cache_remaining_str)}). Click Bypass Cache to run now.` : 'Fresh within 6h cooldown') : '0 cached — all eligible'}">
+                            ${p.skipped_cooldown_6h > 0 ? (p.cache_earliest_next_at ? `Unlocks live at <strong>${escHtml(p.cache_earliest_next_at)}</strong>` : 'Already fresh (< 6h)') : '0 cached — all eligible'}
+                        </div>
+                    </div>
                     <div class="kpi-card compact"><div class="kpi-label">Unsupported Moved</div><div class="kpi-value" style="color:var(--rose)">${p.prefiltered_unsupported_moved ?? 0}</div><div class="kpi-sub">Sent to Table 3</div></div>
                     <div class="kpi-card compact"><div class="kpi-label">Total Chunks</div><div class="kpi-value">${p.total_chunks ?? 0}</div><div class="kpi-sub">${p.chunk_size ?? 6} AWBs / chunk</div></div>
                     <div class="kpi-card compact"><div class="kpi-label">Human Cooldown</div><div class="kpi-value" style="font-size:15px;">${escHtml(p.chunk_delay_range_min || '2-7 min')}</div><div class="kpi-sub">${escHtml(p.per_request_jitter || '')}</div></div>
                     <div class="kpi-card compact"><div class="kpi-label">Est. Duration</div><div class="kpi-value">${p.estimated_total_minutes ?? 0}m</div><div class="kpi-sub">Proxy: ${escHtml(p.proxy_mode || 'off')}</div></div>
-                `;
+                ` + bypassBtnHtml;
                 if (data.active_queue) {
                     autoQueueData = data;
                     renderAutoOverallKpis();
@@ -3055,10 +3085,11 @@
             const chunk_size = parseInt(document.getElementById('settingsChunkSize').value || '6', 10);
             const min_delay_min = parseFloat(document.getElementById('settingsMinDelay').value || '2');
             const max_delay_min = parseFloat(document.getElementById('settingsMaxDelay').value || '7');
+            const force_refresh = document.getElementById('safeForceRefresh')?.checked || false;
             const res = await fetch('/api/v1/sheets/safe-track/start', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chunk_size, min_delay_min, max_delay_min }),
+                body: JSON.stringify({ chunk_size, min_delay_min, max_delay_min, force_refresh }),
             });
             if (res.ok) {
                 showToast('Safe Chunked Runner started.');

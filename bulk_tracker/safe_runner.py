@@ -128,20 +128,44 @@ class SafeChunkedTracker:
         min_delay_min: float = 2.0,
         max_delay_min: float = 7.0,
         cooldown_hours: float = 6.0,
+        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         """Runs 0-API pre-filter + 6h cooldown resume filter and builds a transparent execution plan."""
         pf = self.ledger.prefilter_supported_queue()
         q = self.ledger.get_tracking_queue_and_kpis()
         all_active = q["active_queue"]
 
+        effective_cooldown = 0.0 if force_refresh else float(cooldown_hours if cooldown_hours is not None else 6.0)
+
         # 6-hour per-AWB cooldown & automatic crash/stop resume filter
         active = []
         skipped_cooldown = 0
+        min_remaining_min = None
+        max_remaining_min = None
         for item in all_active:
-            if self.ledger.get_fresh_cached_record(item["awb_clean"], cooldown_hours=cooldown_hours):
-                skipped_cooldown += 1
+            if effective_cooldown > 0:
+                cached = self.ledger.get_fresh_cached_record(item["awb_clean"], cooldown_hours=effective_cooldown)
+                if cached:
+                    skipped_cooldown += 1
+                    rem = cached.get("remaining_minutes")
+                    if rem is not None and not cached.get("is_delivered_frozen"):
+                        if min_remaining_min is None or rem < min_remaining_min:
+                            min_remaining_min = rem
+                        if max_remaining_min is None or rem > max_remaining_min:
+                            max_remaining_min = rem
+                    continue
+            active.append(item)
+
+        cache_remaining_str = None
+        cache_earliest_next_at = None
+        if min_remaining_min is not None:
+            rem_h, rem_m = divmod(min_remaining_min, 60)
+            if rem_h > 0:
+                cache_remaining_str = f"{rem_h}h {rem_m}m left"
             else:
-                active.append(item)
+                cache_remaining_str = f"{rem_m}m left"
+            unlock_dt = datetime.datetime.now() + datetime.timedelta(minutes=min_remaining_min)
+            cache_earliest_next_at = unlock_dt.strftime("%H:%M")
 
         c_size = max(1, min(20, int(chunk_size or 6)))
         min_d = max(0.5, float(min_delay_min or 2.0))
@@ -155,6 +179,10 @@ class SafeChunkedTracker:
         return {
             "supported_to_track": len(active),
             "skipped_cooldown_6h": skipped_cooldown,
+            "cache_remaining_min": min_remaining_min,
+            "cache_max_remaining_min": max_remaining_min,
+            "cache_remaining_str": cache_remaining_str,
+            "cache_earliest_next_at": cache_earliest_next_at,
             "prefiltered_unsupported_moved": pf["moved_unsupported"],
             "total_unreachable_now": q["kpis"]["total_unreachable"],
             "chunk_size": c_size,
@@ -165,7 +193,8 @@ class SafeChunkedTracker:
             "per_request_jitter": "3.5–7.0s per airline + 1.0–2.5s global",
             "workers": "1 (Serial stealth mode)",
             "proxy_mode": proxy_st.get("mode", "off"),
-            "cooldown_hours": cooldown_hours,
+            "cooldown_hours": effective_cooldown,
+            "force_refresh": force_refresh,
             "estimated_total_minutes": est_minutes,
         }
 
@@ -185,6 +214,8 @@ class SafeChunkedTracker:
         chunk_size: int = 6,
         min_delay_min: float = 2.0,
         max_delay_min: float = 7.0,
+        cooldown_hours: float = 6.0,
+        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         with self._lock:
             if self.is_running:
@@ -198,7 +229,14 @@ class SafeChunkedTracker:
             self.is_running = True
             self.current_step = "STEP_1_PREFILTER"
 
-        plan = self.build_plan(chunk_size=chunk_size, min_delay_min=min_delay_min, max_delay_min=max_delay_min)
+        effective_cooldown = 0.0 if force_refresh else float(cooldown_hours if cooldown_hours is not None else 6.0)
+        plan = self.build_plan(
+            chunk_size=chunk_size,
+            min_delay_min=min_delay_min,
+            max_delay_min=max_delay_min,
+            cooldown_hours=effective_cooldown,
+            force_refresh=force_refresh,
+        )
         with self._lock:
             self.plan = plan
             self.progress = {
@@ -234,7 +272,7 @@ class SafeChunkedTracker:
 
         self._thread = threading.Thread(
             target=self._run_loop,
-            args=(plan["chunk_size"], plan["min_delay_sec"], plan["max_delay_sec"]),
+            args=(plan["chunk_size"], plan["min_delay_sec"], plan["max_delay_sec"], effective_cooldown),
             daemon=True,
             name="SafeChunkedTracker-Worker",
         )
@@ -260,12 +298,12 @@ class SafeChunkedTracker:
         self._add_log("Stopping", "Stop requested — finishing current AWB safely and pausing.", "warning")
         return {"status": "stopping", "data": self.get_status()}
 
-    def _run_loop(self, chunk_size: int, min_delay_sec: int, max_delay_sec: int):
+    def _run_loop(self, chunk_size: int, min_delay_sec: int, max_delay_sec: int, cooldown_hours: float = 6.0):
         try:
             q = self.ledger.get_tracking_queue_and_kpis()
             items = [
                 item for item in q["active_queue"]
-                if not self.ledger.get_fresh_cached_record(item["awb_clean"], cooldown_hours=6.0)
+                if cooldown_hours <= 0 or not self.ledger.get_fresh_cached_record(item["awb_clean"], cooldown_hours=cooldown_hours)
             ]
             # Shuffle across carriers so same airline is not hit consecutively
             random.shuffle(items)

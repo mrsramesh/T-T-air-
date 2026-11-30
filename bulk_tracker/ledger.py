@@ -170,10 +170,19 @@ class MasterLedgerManager:
                 ("status_changed_at", "TEXT"),
                 ("is_delayed_24h", "INTEGER DEFAULT 0"),
                 ("discrepancy_flag", "INTEGER DEFAULT 0"),
+                ("last_airline_tracked_at", "TEXT"),
             ]
             for col_name, col_type in migrations:
                 if col_name not in existing_cols:
                     conn.execute(f"ALTER TABLE master_awb_ledger ADD COLUMN {col_name} {col_type};")
+
+            # Backfill last_airline_tracked_at for existing records with tracking history
+            conn.execute("""
+                UPDATE master_awb_ledger
+                SET last_airline_tracked_at = first_tracked_at
+                WHERE (last_airline_tracked_at IS NULL OR last_airline_tracked_at = '')
+                  AND tracked_count > 0;
+            """)
 
             conn.execute("""
             CREATE TABLE IF NOT EXISTS shipment_alerts (
@@ -714,10 +723,10 @@ class MasterLedgerManager:
                 gross_weight, volume_weight, iata, iata_prefix, carrier_name, carrier_code,
                 flight_code, source, destination, direction_transition, status,
                 status_detail, latest_activity, latest_location, first_tracked_at,
-                last_updated_at, tracked_count, raw_payload_json,
+                last_updated_at, last_airline_tracked_at, tracked_count, raw_payload_json,
                 baseline_pieces, baseline_weight_kg, status_changed_at, is_delayed_24h, discrepancy_flag
             ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?,
                 ?, ?, ?, ?, ?
             )
             ON CONFLICT(awb_clean) DO UPDATE SET
@@ -743,6 +752,7 @@ class MasterLedgerManager:
                 latest_activity = excluded.latest_activity,
                 latest_location = excluded.latest_location,
                 last_updated_at = excluded.last_updated_at,
+                last_airline_tracked_at = excluded.last_airline_tracked_at,
                 tracked_count = master_awb_ledger.tracked_count + 1,
                 raw_payload_json = COALESCE(excluded.raw_payload_json, master_awb_ledger.raw_payload_json),
                 baseline_pieces = COALESCE(master_awb_ledger.baseline_pieces, excluded.baseline_pieces),
@@ -755,7 +765,7 @@ class MasterLedgerManager:
                 gross_wt, vol_wt, iata_display, prefix, record.carrier_name, carrier_code,
                 fl_code, source, dest, direction, record.status,
                 record.status_detail, latest_act, new_loc,
-                now_iso, now_iso, raw_json_str,
+                now_iso, now_iso, now_iso, raw_json_str,
                 baseline_pcs, baseline_wt, status_changed_at, is_delayed_24h, discrepancy_flag
             ))
             conn.commit()
@@ -865,7 +875,11 @@ class MasterLedgerManager:
         Returns cached DB record metadata if the AWB already received a valid carrier result
         within the last `cooldown_hours` (or is permanently DELIVERED).
         Never caches PENDING stubs or transient failures (UNREACHABLE/ERROR).
+        Uses `last_airline_tracked_at` (actual carrier response time), NOT `last_updated_at` (sheet metadata).
         """
+        if float(cooldown_hours or 0) <= 0:
+            return None
+
         rec = self.get_record_by_awb(clean_or_formatted_awb)
         if not rec:
             return None
@@ -883,11 +897,12 @@ class MasterLedgerManager:
                 "message": "DELIVERED (permanently frozen in DB — 0 airline hits)",
             }
 
-        last_up = rec.get("last_updated_at")
-        if not last_up:
+        # Check actual airline tracking timestamp (never sheet metadata scan timestamp)
+        last_tracked = rec.get("last_airline_tracked_at")
+        if not last_tracked:
             return None
         try:
-            dt = datetime.strptime(last_up.strip(), "%Y-%m-%d %H:%M:%S")
+            dt = datetime.strptime(last_tracked.strip(), "%Y-%m-%d %H:%M:%S")
             age_sec = (datetime.now() - dt).total_seconds()
             cooldown_sec = float(cooldown_hours) * 3600.0
             if 0 <= age_sec < cooldown_sec:
@@ -899,7 +914,7 @@ class MasterLedgerManager:
                     "age_minutes": age_min,
                     "remaining_minutes": rem_min,
                     "is_delivered_frozen": False,
-                    "message": f"Served from DB cache (updated {age_min}m ago — next live airline check in {rem_h}h {rem_m}m)",
+                    "message": f"Served from DB cache (airline checked {age_min}m ago — next live airline check in {rem_h}h {rem_m}m)",
                 }
         except Exception:
             pass

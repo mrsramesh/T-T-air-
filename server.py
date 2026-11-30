@@ -726,6 +726,8 @@ class SafeTrackStartRequest(BaseModel):
     chunk_size: Optional[int] = 6
     min_delay_min: Optional[float] = 2.0
     max_delay_min: Optional[float] = 7.0
+    cooldown_hours: Optional[float] = 6.0
+    force_refresh: Optional[bool] = False
 
 
 class UnreachableRetryRequest(BaseModel):
@@ -737,12 +739,16 @@ def get_safe_track_plan(
     chunk_size: int = Query(6, ge=1, le=20),
     min_delay_min: float = Query(2.0, ge=0.5, le=30.0),
     max_delay_min: float = Query(7.0, ge=0.5, le=60.0),
+    cooldown_hours: float = Query(6.0, ge=0.0, le=72.0),
+    force_refresh: bool = Query(False),
 ):
     """Pre-filters unsupported prefixes and returns a transparent execution plan (0 network calls)."""
     plan = safe_runner.build_plan(
         chunk_size=chunk_size,
         min_delay_min=min_delay_min,
         max_delay_min=max_delay_min,
+        cooldown_hours=cooldown_hours,
+        force_refresh=force_refresh,
     )
     queue_data = master_ledger.get_tracking_queue_and_kpis()
     return {"status": "success", "plan": plan, **queue_data}
@@ -756,6 +762,8 @@ def start_safe_track(payload: Optional[SafeTrackStartRequest] = None):
         chunk_size=p.chunk_size or 6,
         min_delay_min=p.min_delay_min or 2.0,
         max_delay_min=p.max_delay_min or 7.0,
+        cooldown_hours=p.cooldown_hours if p.cooldown_hours is not None else 6.0,
+        force_refresh=bool(p.force_refresh),
     )
 
 
