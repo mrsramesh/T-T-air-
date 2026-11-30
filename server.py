@@ -50,6 +50,7 @@ from bulk_tracker.google_sheets import (
 )
 from bulk_tracker.autopilot import AutoPilotManager
 from bulk_tracker.safe_runner import SafeChunkedTracker
+from bulk_tracker.acmes_client import acmes_client
 from bulk_tracker.proxy_pool import proxy_pool, install_requests_proxy_hook
 from bulk_tracker.circuit_breaker import circuit_breaker
 from bulk_tracker.notifier import notifier
@@ -380,6 +381,33 @@ def export_csv_report(payload: ExportPayload):
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=AirCargo_Shipments_Tracking.csv"},
     )
+
+
+# =========================================================================
+# ACMES Delhi Airport Export Cargo Terminal Intelligence
+# =========================================================================
+
+@app.get("/api/v1/acmes/track", tags=["ACMES Terminal Tracking"])
+def track_acmes_cargo(
+    awb: str = Query(..., description="Air Waybill number, e.g. 08039329581 or 080-39329581"),
+    cto: Optional[str] = Query("CELEBI", description="Cargo Terminal Operator: CELEBI (GMR AERO) or DCSC"),
+):
+    """
+    Live Delhi Airport (DIAL / GMR Cargo) ACMES Terminal Tracking.
+    Returns real-time Carting (TDG/BAG), Customs Shipping Bills, Terminal Payments, X-Ray Screening, ULD Loading, and EGM Departure Manifests.
+    """
+    try:
+        res = acmes_client.track_export_awb(awb, cto=cto or "CELEBI")
+        return res
+    except Exception as e:
+        logger.error(f"ACMES tracking error for AWB {awb}: {e}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"ACMES Cargo Terminal Error: {str(e)}",
+            "found": False,
+            "awb": awb,
+            "cto": cto or "CELEBI",
+        }
 
 
 # =========================================================================

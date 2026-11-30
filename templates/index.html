@@ -1741,20 +1741,289 @@
         </section>
 
         <!-- ===============================================================
-             TAB 4: ACMES (Empty State)
+             TAB 4: ACMES (Delhi Airport Export Cargo Terminal)
              =============================================================== -->
         <section id="tab-acmes" class="tab-panel">
             <div class="page-head">
                 <div>
-                    <h1 class="page-title">Acmes</h1>
-                    <p class="page-subtitle">Dedicated workspace module.</p>
+                    <h1 class="page-title">ACMES Terminal Cargo Tracking</h1>
+                    <p class="page-subtitle">Real-time export terminal intelligence for Delhi Indira Gandhi International Airport (DIAL / GMR Aero & DCSC). Carting, Customs, Payments, X-Ray, ULD Loading & EGM Manifests.</p>
+                </div>
+                <div class="row-gap">
+                    <span class="badge badge-emerald"><span class="pulse-dot" style="background:var(--emerald);"></span> DIAL Cargo Terminal Live</span>
                 </div>
             </div>
-            <div class="card">
-                <div class="empty-state">
-                    <div class="empty-icon">📦</div>
-                    <h3 style="font-family:var(--font-display); font-size:18px; color:var(--text-primary); margin-bottom:6px;">Acmes Module Ready</h3>
-                    <p style="max-width:420px; margin:0 auto; font-size:13.5px;">Nothing is configured in Acmes yet. Future workflows and integrations for Acmes will appear here.</p>
+
+            <!-- Search Card -->
+            <div class="card" style="margin-bottom:20px;">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Export Cargo Terminal Lookup</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">Direct connection to Delhi Airport ACMES System (acmes.in/Live/ExportCargoTracking.aspx)</div>
+                    </div>
+                    <span class="badge badge-neutral">ACMES GMR AERO / CELEBI</span>
+                </div>
+
+                <div class="row-gap" style="align-items: flex-end; gap:16px;">
+                    <div style="flex: 1; min-width: 200px;">
+                        <label class="kpi-label" style="display:block; margin-bottom:6px;">Cargo Terminal Operator (CTO)</label>
+                        <select id="acmesCtoSelect" class="select">
+                            <option value="CELEBI" selected>GMR AERO (CELEBI)</option>
+                            <option value="DCSC">DCSC</option>
+                        </select>
+                    </div>
+
+                    <div style="flex: 2; min-width: 240px;">
+                        <label class="kpi-label" style="display:block; margin-bottom:6px;">Air Waybill (AWB) Number</label>
+                        <input id="acmesAwbInput" class="input mono" type="text" placeholder="e.g. 08039329581" value="08039329581" onkeydown="if(event.key==='Enter') trackAcmesCargo()" />
+                    </div>
+
+                    <div class="row-gap" style="gap:8px;">
+                        <button id="acmesBtnStatus" class="btn btn-primary" onclick="trackAcmesCargo()" style="min-width:130px;">
+                            <span id="acmesBtnText">GET STATUS</span>
+                        </button>
+                        <button class="btn btn-secondary" onclick="clearAcmesForm()">Clear</button>
+                    </div>
+                </div>
+
+                <!-- Quick Samples Bar -->
+                <div class="row-gap" style="margin-top:12px; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <span class="kpi-label" style="font-size:11px; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); font-weight:700;">⚡ Quick Samples:</span>
+                    <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="setAcmesSample('08039329581', 'CELEBI')">08039329581 (GMR AERO · LO072 to LHR · 9 pcs)</button>
+                </div>
+            </div>
+
+            <!-- Loader Card -->
+            <div id="acmesLoader" class="card hidden" style="text-align:center; padding:36px; margin-bottom:20px;">
+                <div class="loader-spinner" style="margin:0 auto 16px;"></div>
+                <h4 style="font-size:15px; font-weight:700; color:var(--text-primary); margin-bottom:6px;">Querying ACMES Delhi Terminal...</h4>
+                <p style="font-size:13px; color:var(--text-muted); margin:0;">Connecting to DIAL Cargo Terminal · Fetching AWB Carting, Customs, Payments, X-Ray & Manifests</p>
+            </div>
+
+            <!-- Error / Empty State Card -->
+            <div id="acmesErrorCard" class="card hidden" style="margin-bottom:20px;">
+                <div class="empty-state" style="padding:32px;">
+                    <div class="empty-icon" style="font-size:36px; margin-bottom:12px;">⚠️</div>
+                    <h3 id="acmesErrorTitle" style="font-family:var(--font-display); font-size:18px; color:var(--text-primary); margin-bottom:6px;">AWB Details Not Found</h3>
+                    <p id="acmesErrorMessage" style="max-width:440px; margin:0 auto; font-size:13.5px; color:var(--text-secondary);"></p>
+                </div>
+            </div>
+
+            <!-- Result Container -->
+            <div id="acmesResultContainer" class="hidden">
+                <!-- Top Overview & Navigation Card -->
+                <div class="card" style="margin-bottom:20px;">
+                    <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                        <div class="row-gap">
+                            <span id="acmesAwbDisplay" class="mono" style="font-size:22px; font-weight:800; color:var(--text-primary);"></span>
+                            <button class="btn btn-secondary btn-sm" onclick="copyAcmesAwb()">Copy AWB</button>
+                            <span id="acmesStageBadge" class="badge badge-emerald">EGM RELEASED</span>
+                            <span id="acmesCtoBadge" class="badge badge-neutral">GMR AERO</span>
+                        </div>
+                        <div class="segmented" id="acmesSegmentedBtns">
+                            <button class="seg-btn active" onclick="switchAcmesView('all', this)">All Sections</button>
+                            <button class="seg-btn" onclick="switchAcmesView('awb_act', this)">AWB & Activity</button>
+                            <button class="seg-btn" onclick="switchAcmesView('payments', this)">Payment Details</button>
+                            <button class="seg-btn" onclick="switchAcmesView('manifest', this)">ULD & Manifest</button>
+                            <button class="seg-btn" onclick="switchAcmesView('xray_customs', this)">X-Ray & Customs</button>
+                            <button class="seg-btn" onclick="switchAcmesView('raw', this)">Raw Data</button>
+                        </div>
+                    </div>
+
+                    <!-- Summary KPI Grid -->
+                    <div class="kpi-grid" id="acmesKpiGrid" style="margin-bottom:0;"></div>
+                </div>
+
+                <!-- Section 1: AWB & Commodity Details -->
+                <div class="card acmes-section-card" id="acmesSec-awb" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">1. AWB & Commodity Details</div>
+                        <span class="badge badge-neutral" id="acmesAwbCountBadge">1 Record</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>COMMODITY</th>
+                                    <th>DESCRIPTION</th>
+                                    <th>PACKAGES</th>
+                                    <th>GROSS WT (KG)</th>
+                                    <th>CHARGABLE WT (KG)</th>
+                                    <th>DESTINATION</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyAwb"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 2: Terminal Activity Details (Lifecycle) -->
+                <div class="card acmes-section-card" id="acmesSec-act" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">2. Terminal Activity & Carting Lifecycle</div>
+                        <span class="badge badge-neutral" id="acmesActCountBadge">Terminal Milestones</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>TDG DATE (CARTING ACCEPTANCE)</th>
+                                    <th>BAG DATE (BAG ACCEPTANCE)</th>
+                                    <th>WITHDRAWAL DATE</th>
+                                    <th>EXIT DATE / AIRLINE HANDOVER</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyAct"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 3: Payment Details -->
+                <div class="card acmes-section-card" id="acmesSec-pay" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">3. Payment & Terminal Charges (TC)</div>
+                        <div class="row-gap">
+                            <span class="badge badge-emerald" id="acmesTotalPayBadge">Total: ₹0.00</span>
+                            <span class="badge badge-neutral" id="acmesPayCountBadge">0 Entries</span>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>TC NO (TERMINAL CHALLAN)</th>
+                                    <th>TC DATE</th>
+                                    <th>AMOUNT (₹ INR)</th>
+                                    <th>ACTIVITY CODE</th>
+                                    <th>ACTIVITY DESCRIPTION</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyPay"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 4: Loading Details (ULD) -->
+                <div class="card acmes-section-card" id="acmesSec-load" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">4. Loading & ULD Container Allocations</div>
+                        <span class="badge badge-neutral" id="acmesLoadCountBadge">0 ULDs</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ULD NO</th>
+                                    <th>ULD TYPE</th>
+                                    <th>STATUS</th>
+                                    <th>FLIGHT NO</th>
+                                    <th>FLIGHT DATE</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyLoad"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 5: EGM Manifest Release Details -->
+                <div class="card acmes-section-card" id="acmesSec-egm" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">5. Export General Manifest (EGM) Release Details</div>
+                        <span class="badge badge-neutral" id="acmesEgmCountBadge">Manifest Record</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>EGM NO</th>
+                                    <th>EGM YEAR / DATE</th>
+                                    <th>RELEASE FLIGHT NO</th>
+                                    <th>RELEASE FLIGHT DATE</th>
+                                    <th>ATD (ACTUAL DEPARTURE)</th>
+                                    <th>COMM TYPE</th>
+                                    <th>PACKAGES</th>
+                                    <th>GROSS WT (KG)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyEgm"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 6: Security Screening & X-Ray Details -->
+                <div class="card acmes-section-card" id="acmesSec-xray" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">6. Security Screening & X-Ray Inspection</div>
+                        <span class="badge badge-emerald" id="acmesXrayCountBadge">Security Verified</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>X-RAY DATE & TIME</th>
+                                    <th>MACHINE CODE</th>
+                                    <th>INSPECTION OFFICER / USER</th>
+                                    <th>SECURITY STATUS</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyXray"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 7: Shipping Bill (Customs) Details -->
+                <div class="card acmes-section-card" id="acmesSec-sb" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">7. Shipping Bill (Customs LEO) Details</div>
+                        <span class="badge badge-neutral" id="acmesSbCountBadge">0 Records</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>SB NO</th>
+                                    <th>SB DATE</th>
+                                    <th>HAWB NO</th>
+                                    <th>PACKAGES</th>
+                                    <th>GROSS WT</th>
+                                    <th>FOB VALUE (INR)</th>
+                                    <th>LEO NO</th>
+                                    <th>LEO DATE</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodySb"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 8: Location Details -->
+                <div class="card acmes-section-card" id="acmesSec-loc" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">8. Warehouse & Storage Locations</div>
+                        <span class="badge badge-neutral" id="acmesLocCountBadge">0 Records</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>COMMODITY</th>
+                                    <th>PACKAGES</th>
+                                    <th>LOCATION CODE</th>
+                                    <th>DATE & TIME</th>
+                                </tr>
+                            </thead>
+                            <tbody id="acmesTbodyLoc"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 9: Raw Data Inspector -->
+                <div class="card acmes-section-card hidden" id="acmesSec-raw" style="margin-bottom:20px;">
+                    <div class="card-header">
+                        <div class="card-title">Raw ACMES Terminal Payload</div>
+                        <button class="btn btn-secondary btn-sm" onclick="copyAcmesRawJson()">Copy JSON</button>
+                    </div>
+                    <pre id="acmesRawJsonViewer" style="margin:0; max-height:480px; overflow:auto; background:var(--bg-base); padding:16px; border-radius:var(--radius-sm); font-size:12px; font-family:var(--font-mono); color:var(--text-primary); border:1px solid var(--border-subtle);"></pre>
                 </div>
             </div>
         </section>
@@ -2141,6 +2410,7 @@
                 pollSafeRunner();
             }
             if (tabName === 'problem') loadSystemProblems();
+            if (tabName === 'acmes') initAcmesTab();
         }
 
         function showToast(msg) {
@@ -3914,6 +4184,346 @@
             }
             if (rec) openInspectModal(rec);
             else showToast(`No ledger record found for ${awbNo}`);
+        }
+
+        /* =====================================================================
+           ACMES CARGO TERMINAL INTELLIGENCE (DIAL / GMR AERO & DCSC)
+           ===================================================================== */
+        let currentAcmesData = null;
+        let acmesInitialized = false;
+
+        function initAcmesTab() {
+            if (!acmesInitialized) {
+                acmesInitialized = true;
+                const awb = document.getElementById('acmesAwbInput')?.value?.trim();
+                if (awb) trackAcmesCargo();
+            }
+        }
+
+        function setAcmesSample(awb, cto) {
+            document.getElementById('acmesAwbInput').value = awb;
+            if (cto) document.getElementById('acmesCtoSelect').value = cto;
+            trackAcmesCargo();
+        }
+
+        function clearAcmesForm() {
+            document.getElementById('acmesAwbInput').value = '';
+            document.getElementById('acmesResultContainer').classList.add('hidden');
+            document.getElementById('acmesErrorCard').classList.add('hidden');
+            document.getElementById('acmesLoader').classList.add('hidden');
+            document.getElementById('acmesAwbInput').focus();
+        }
+
+        async function trackAcmesCargo() {
+            const awbInput = document.getElementById('acmesAwbInput');
+            const ctoSelect = document.getElementById('acmesCtoSelect');
+            const btn = document.getElementById('acmesBtnStatus');
+            const btnText = document.getElementById('acmesBtnText');
+            const loader = document.getElementById('acmesLoader');
+            const errorCard = document.getElementById('acmesErrorCard');
+            const resultWrap = document.getElementById('acmesResultContainer');
+
+            const rawAwb = (awbInput?.value || '').trim();
+            const cto = ctoSelect?.value || 'CELEBI';
+
+            if (!rawAwb) {
+                showToast('Please enter an AWB number');
+                awbInput?.focus();
+                return;
+            }
+
+            btn.disabled = true;
+            btnText.textContent = 'Please Wait...';
+            loader.classList.remove('hidden');
+            errorCard.classList.add('hidden');
+            resultWrap.classList.add('hidden');
+
+            try {
+                const res = await fetch(`/api/v1/acmes/track?awb=${encodeURIComponent(rawAwb)}&cto=${encodeURIComponent(cto)}`);
+                const data = await res.json();
+
+                if (!res.ok || data.status === 'error' || !data.found) {
+                    loader.classList.add('hidden');
+                    errorCard.classList.remove('hidden');
+                    document.getElementById('acmesErrorTitle').textContent = data.found === false ? 'AWB Details Not Found in ACMES' : 'ACMES Connection Error';
+                    document.getElementById('acmesErrorMessage').textContent = data.message || `No terminal carting, customs, or loading records found for AWB ${rawAwb} under ${cto === 'CELEBI' ? 'GMR AERO' : cto}. Please verify the AWB number or CTO.`;
+                    return;
+                }
+
+                currentAcmesData = data;
+                renderAcmesResults(data);
+                loader.classList.add('hidden');
+                resultWrap.classList.remove('hidden');
+            } catch (err) {
+                loader.classList.add('hidden');
+                errorCard.classList.remove('hidden');
+                document.getElementById('acmesErrorTitle').textContent = 'Request Failed';
+                document.getElementById('acmesErrorMessage').textContent = err.message || 'Unable to connect to ACMES terminal tracking service.';
+            } finally {
+                btn.disabled = false;
+                btnText.textContent = 'GET STATUS';
+            }
+        }
+
+        function renderAcmesResults(data) {
+            const sum = data.summary || {};
+            const tables = data.tables || {};
+
+            // Header Elements
+            document.getElementById('acmesAwbDisplay').textContent = data.awb || data.awb_clean;
+            const stageBadge = document.getElementById('acmesStageBadge');
+            stageBadge.textContent = sum.stage_description || sum.stage || 'TERMINAL RECORD';
+            stageBadge.className = `badge ${sum.stage_badge || 'badge-neutral'}`;
+            document.getElementById('acmesCtoBadge').textContent = data.cto_name || 'GMR AERO';
+
+            // KPI Grid
+            const kpiGrid = document.getElementById('acmesKpiGrid');
+            kpiGrid.innerHTML = `
+                <div class="kpi-card compact">
+                    <div class="kpi-label">Destination</div>
+                    <div class="kpi-value" style="color:var(--sky);">${escHtml(sum.destination || '---')}</div>
+                    <div class="kpi-sub">${escHtml(sum.origin || 'DEL Cargo Terminal')}</div>
+                </div>
+                <div class="kpi-card compact">
+                    <div class="kpi-label">Pieces / Weight</div>
+                    <div class="kpi-value">${sum.packages || 0} pcs / ${parseFloat(sum.gross_weight || 0).toFixed(1)} kg</div>
+                    <div class="kpi-sub">Chargeable: ${parseFloat(sum.chargable_weight || 0).toFixed(1)} kg</div>
+                </div>
+                <div class="kpi-card compact">
+                    <div class="kpi-label">Release Flight</div>
+                    <div class="kpi-value mono">${escHtml(sum.flight_no || '---')}</div>
+                    <div class="kpi-sub">Date: ${escHtml(sum.flight_date || '---')}</div>
+                </div>
+                <div class="kpi-card compact">
+                    <div class="kpi-label">Security X-Ray</div>
+                    <div class="kpi-value" style="color:${sum.xray_cleared ? 'var(--emerald)' : 'var(--amber)'};">
+                        ${sum.xray_cleared ? 'Cleared' : 'Pending'}
+                    </div>
+                    <div class="kpi-sub" title="${escHtml(sum.xray_summary || '')}">${escHtml(sum.xray_summary || 'No X-Ray record')}</div>
+                </div>
+                <div class="kpi-card compact">
+                    <div class="kpi-label">Terminal Payments</div>
+                    <div class="kpi-value" style="color:var(--emerald);">₹${parseFloat(sum.total_payment_inr || 0).toFixed(2)}</div>
+                    <div class="kpi-sub">${sum.payment_count || 0} Invoices / Challans</div>
+                </div>
+                <div class="kpi-card compact">
+                    <div class="kpi-label">Terminal Milestone</div>
+                    <div class="kpi-value" style="font-size:15px; color:var(--emerald);">${escHtml(sum.stage || '---')}</div>
+                    <div class="kpi-sub">EGM: ${escHtml(sum.egm_no || '---')}</div>
+                </div>
+            `;
+
+            // 1. AWB Details Table
+            const awbList = tables.awb_details || [];
+            document.getElementById('acmesAwbCountBadge').textContent = `${awbList.length} Record(s)`;
+            const tbodyAwb = document.getElementById('acmesTbodyAwb');
+            if (awbList.length > 0) {
+                tbodyAwb.innerHTML = awbList.map(r => `
+                    <tr>
+                        <td class="mono font-bold">${escHtml(r.COMM_TYP || '-')}</td>
+                        <td><strong>${escHtml(r.COMM_DESC || '-')}</strong></td>
+                        <td>${escHtml(r.NO_OF_PKGS ?? '-')}</td>
+                        <td>${escHtml(r.GRSS_WGHT ?? '-')}</td>
+                        <td>${escHtml(r.CHRGBL_WGHT ?? '-')}</td>
+                        <td><span class="badge badge-sky">${escHtml(r.DSTNTN || '-')}</span></td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodyAwb.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">No commodity records found.</td></tr>`;
+            }
+
+            // 2. Activity Details Table
+            const actList = tables.activity_details || [];
+            document.getElementById('acmesActCountBadge').textContent = `${actList.length} Lifecycle Event(s)`;
+            const tbodyAct = document.getElementById('acmesTbodyAct');
+            if (actList.length > 0) {
+                tbodyAct.innerHTML = actList.map(r => `
+                    <tr>
+                        <td><span class="mono font-bold" style="color:var(--emerald);">${escHtml(r.TDG_ACCPTNC_DTTM || 'N/A')}</span></td>
+                        <td><span class="mono font-bold" style="color:var(--sky);">${escHtml(r.BAG_ACCPTNC_DTTM || 'N/A')}</span></td>
+                        <td>${escHtml(r.GP_DTTM || 'N/A')}</td>
+                        <td>${escHtml(r.HNDDOVR_ARLN_DTTM || 'N/A')}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodyAct.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:20px;">No activity records found.</td></tr>`;
+            }
+
+            // 3. Payment Details Table
+            const payList = tables.payment_details || [];
+            document.getElementById('acmesPayCountBadge').textContent = `${payList.length} Entries`;
+            document.getElementById('acmesTotalPayBadge').textContent = `Total: ₹${parseFloat(sum.total_payment_inr || 0).toFixed(2)}`;
+            const tbodyPay = document.getElementById('acmesTbodyPay');
+            if (payList.length > 0) {
+                const actMap = {
+                    'PKGCH': 'Packaging / Handling Charges',
+                    'SGST': 'State Goods & Services Tax (9%)',
+                    'CGST': 'Central Goods & Services Tax (9%)',
+                    'IGST': 'Integrated GST (18%)',
+                    'TERCH': 'Terminal Handling Charges (Export)',
+                    'DEMCH': 'Demurrage Charges',
+                    'XRAY': 'Security Screening / X-Ray Fee',
+                    'WHCH': 'Storage / Warehouse Fee'
+                };
+                tbodyPay.innerHTML = payList.map(r => {
+                    const cd = String(r.ACTVTY_CD || '').trim();
+                    const friendly = actMap[cd] || 'Terminal Fee / Charge';
+                    return `
+                        <tr>
+                            <td class="mono font-bold">${escHtml(r.TC_NO || '-')}</td>
+                            <td class="mono">${escHtml(r.TC_DTTM || '-')}</td>
+                            <td class="mono font-bold" style="color:var(--emerald);">₹${parseFloat(r.AMNT || 0).toFixed(2)}</td>
+                            <td><span class="badge badge-neutral mono">${escHtml(cd || '-')}</span></td>
+                            <td>${escHtml(friendly)}</td>
+                        </tr>
+                    `;
+                }).join('');
+            } else {
+                tbodyPay.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">No payment challans found.</td></tr>`;
+            }
+
+            // 4. Loading Details (ULD)
+            const loadList = tables.loading_details || [];
+            document.getElementById('acmesLoadCountBadge').textContent = `${loadList.length} ULD Container(s)`;
+            const tbodyLoad = document.getElementById('acmesTbodyLoad');
+            if (loadList.length > 0) {
+                tbodyLoad.innerHTML = loadList.map(r => `
+                    <tr>
+                        <td class="mono font-bold" style="color:var(--sky);">${escHtml(r.ULD_NO || '-')}</td>
+                        <td><span class="badge badge-neutral">${escHtml(r.ULD_TYP || '-')}</span></td>
+                        <td><span class="badge badge-emerald">${escHtml(r.BLKAWB_STTS_FLG === 'R' ? 'Ready / Loaded (R)' : (r.BLKAWB_STTS_FLG || '-'))}</span></td>
+                        <td class="mono font-bold">${escHtml(r.FLT_NO || '-')}</td>
+                        <td>${escHtml(r.FLT_DT || '-')}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodyLoad.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">No ULD loading records allocated yet.</td></tr>`;
+            }
+
+            // 5. EGM Manifest Details
+            const egmList = tables.egm_details || [];
+            document.getElementById('acmesEgmCountBadge').textContent = `${egmList.length} Manifest Record(s)`;
+            const tbodyEgm = document.getElementById('acmesTbodyEgm');
+            if (egmList.length > 0) {
+                tbodyEgm.innerHTML = egmList.map(r => `
+                    <tr>
+                        <td class="mono font-bold" style="color:var(--emerald);">${escHtml(r.EGM_NO || '-')}</td>
+                        <td>${escHtml(r.EGM_YR || '-')}</td>
+                        <td class="mono font-bold">${escHtml(r.RLS_FLT_NO || '-')}</td>
+                        <td>${escHtml(r.RLS_FLT_DT || '-')}</td>
+                        <td>${escHtml(r.ATD?.trim() || 'Scheduled')}</td>
+                        <td><span class="badge badge-neutral">${escHtml(r.COMM_TYP || '-')}</span></td>
+                        <td>${escHtml(r.NO_OF_PKGS ?? '-')}</td>
+                        <td>${escHtml(r.GRSS_WGHT ?? '-')}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodyEgm.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:20px;">EGM not yet filed / released for this shipment.</td></tr>`;
+            }
+
+            // 6. X-Ray Screening Details
+            const xrayList = tables.xray_details || [];
+            document.getElementById('acmesXrayCountBadge').textContent = xrayList.length > 0 ? 'Security Cleared' : 'Pending Screening';
+            document.getElementById('acmesXrayCountBadge').className = `badge ${xrayList.length > 0 ? 'badge-emerald' : 'badge-amber'}`;
+            const tbodyXray = document.getElementById('acmesTbodyXray');
+            if (xrayList.length > 0) {
+                tbodyXray.innerHTML = xrayList.map(r => `
+                    <tr>
+                        <td class="mono font-bold">${escHtml(r.TM_STMP || '-')}</td>
+                        <td class="mono font-bold" style="color:var(--sky);">${escHtml(r.MCH_CD || '-')}</td>
+                        <td><span class="badge badge-neutral mono">${escHtml(r.USR_NM || '-')}</span></td>
+                        <td><span class="badge badge-emerald">SECURITY CLEARED</span></td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodyXray.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:20px;">No X-Ray screening inspection on record.</td></tr>`;
+            }
+
+            // 7. Shipping Bill Details
+            const sbList = tables.sb_details || [];
+            document.getElementById('acmesSbCountBadge').textContent = `${sbList.length} SB(s)`;
+            const tbodySb = document.getElementById('acmesTbodySb');
+            if (sbList.length > 0) {
+                tbodySb.innerHTML = sbList.map(r => `
+                    <tr>
+                        <td class="mono font-bold">${escHtml(r.CSTMS_DOCUMENT_NO || '-')}</td>
+                        <td>${escHtml(r.CSTMS_DOCUMENT_DT || '-')}</td>
+                        <td class="mono">${escHtml(r.HAWB_NO || '-')}</td>
+                        <td>${escHtml(r.PKGS ?? '-')}</td>
+                        <td>${escHtml(r.GRSS_WGHT ?? '-')}</td>
+                        <td class="mono">₹${parseFloat(r.VALUE_INR || 0).toLocaleString()}</td>
+                        <td class="mono">${escHtml(r.LEO_NO || '-')}</td>
+                        <td>${escHtml(r.LEO_DT || '-')}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodySb.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:20px;">No customs shipping bills recorded for this direct consignment.</td></tr>`;
+            }
+
+            // 8. Location Details
+            const locList = tables.location_details || [];
+            document.getElementById('acmesLocCountBadge').textContent = `${locList.length} Record(s)`;
+            const tbodyLoc = document.getElementById('acmesTbodyLoc');
+            if (locList.length > 0) {
+                tbodyLoc.innerHTML = locList.map(r => `
+                    <tr>
+                        <td>${escHtml(r.COMM_TYP || '-')}</td>
+                        <td>${escHtml(r.NO_OF_PKGS ?? '-')}</td>
+                        <td class="mono font-bold">${escHtml(r.LCTN_CD || '-')}</td>
+                        <td class="mono">${escHtml(r.TM_STMP || '-')}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbodyLoc.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:20px;">No warehouse bay locations currently registered.</td></tr>`;
+            }
+
+            // 9. Raw JSON Viewer
+            const rawEl = document.getElementById('acmesRawJsonViewer');
+            if (rawEl) rawEl.textContent = JSON.stringify(data, null, 2);
+        }
+
+        function switchAcmesView(view, btn) {
+            document.querySelectorAll('#acmesSegmentedBtns .seg-btn').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+
+            const allSecs = document.querySelectorAll('.acmes-section-card');
+            if (view === 'all') {
+                allSecs.forEach(s => s.classList.remove('hidden'));
+                document.getElementById('acmesSec-raw')?.classList.add('hidden');
+            } else if (view === 'awb_act') {
+                allSecs.forEach(s => s.classList.add('hidden'));
+                document.getElementById('acmesSec-awb')?.classList.remove('hidden');
+                document.getElementById('acmesSec-act')?.classList.remove('hidden');
+            } else if (view === 'payments') {
+                allSecs.forEach(s => s.classList.add('hidden'));
+                document.getElementById('acmesSec-pay')?.classList.remove('hidden');
+            } else if (view === 'manifest') {
+                allSecs.forEach(s => s.classList.add('hidden'));
+                document.getElementById('acmesSec-load')?.classList.remove('hidden');
+                document.getElementById('acmesSec-egm')?.classList.remove('hidden');
+            } else if (view === 'xray_customs') {
+                allSecs.forEach(s => s.classList.add('hidden'));
+                document.getElementById('acmesSec-xray')?.classList.remove('hidden');
+                document.getElementById('acmesSec-sb')?.classList.remove('hidden');
+                document.getElementById('acmesSec-loc')?.classList.remove('hidden');
+            } else if (view === 'raw') {
+                allSecs.forEach(s => s.classList.add('hidden'));
+                document.getElementById('acmesSec-raw')?.classList.remove('hidden');
+            }
+        }
+
+        function copyAcmesAwb() {
+            if (currentAcmesData?.awb) {
+                navigator.clipboard.writeText(currentAcmesData.awb);
+                showToast(`AWB ${currentAcmesData.awb} copied to clipboard`);
+            }
+        }
+
+        function copyAcmesRawJson() {
+            if (currentAcmesData) {
+                navigator.clipboard.writeText(JSON.stringify(currentAcmesData, null, 2));
+                showToast('Raw ACMES JSON copied to clipboard');
+            }
         }
 
         /* =====================================================================
