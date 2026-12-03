@@ -47,6 +47,26 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "master_cargo_ledger.db"
 
 
+# Standard Air-Cargo SLA thresholds per shipment state:
+# status -> (warning_hours, critical_unusual_hours, human_label)
+STATE_SLA_HOURS: Dict[str, tuple] = {
+    "BOOKED": (48.0, 72.0, "Awaiting Handover / Flight Uplift"),
+    "ACCEPTED": (24.0, 48.0, "Accepted at Origin Terminal"),
+    "MANIFESTED": (24.0, 48.0, "Manifested for Uplift"),
+    "DEPARTED": (24.0, 48.0, "Departed / Awaiting Transit or Arrival Scan"),
+    "IN_TRANSIT": (24.0, 48.0, "In Transit / Hub Connection"),
+    "ARRIVED": (24.0, 72.0, "Arrived at Airport / Pending Clearance or Delivery"),
+    "CUSTOMS_HOLD": (24.0, 48.0, "Customs / Documentation Hold"),
+    "NOTIFIED": (24.0, 48.0, "Consignee Notified / Pending Pickup"),
+    "OUT_FOR_DELIVERY": (12.0, 24.0, "Out for Delivery"),
+}
+DEFAULT_STATE_SLA = (24.0, 48.0, "Active Shipment State")
+
+
+def get_state_sla(status: str) -> tuple:
+    return STATE_SLA_HOURS.get((status or "").strip().upper(), DEFAULT_STATE_SLA)
+
+
 class MasterLedgerManager:
     """
     Thread-safe, ACID-compliant persistence engine for Master Air Cargo records.
@@ -681,7 +701,8 @@ class MasterLedgerManager:
             if ref_ts:
                 try:
                     ref_dt = datetime.strptime(ref_ts[:19], "%Y-%m-%d %H:%M:%S")
-                    if (now_dt - ref_dt).total_seconds() / 3600.0 < threshold_hours:
+                    warn_h, _, _ = get_state_sla(cur_status)
+                    if (now_dt - ref_dt).total_seconds() / 3600.0 < warn_h:
                         conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
                         conn.execute("UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?", (row["awb_clean"],))
                 except Exception:
@@ -763,7 +784,7 @@ class MasterLedgerManager:
                 SELECT a.*, m.status AS current_status, m.source AS origin, m.destination AS destination
                 FROM shipment_alerts a
                 INNER JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
-                WHERE UPPER(COALESCE(m.status, '')) != 'DELIVERED'
+                WHERE UPPER(COALESCE(m.status, '')) NOT IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                   AND a.id IN (
                       SELECT MAX(id) FROM shipment_alerts GROUP BY awb_clean, alert_type
                   )
@@ -824,24 +845,38 @@ class MasterLedgerManager:
                 except Exception:
                     continue
                 hours_elapsed = (now_dt - ref_dt).total_seconds() / 3600.0
-                if hours_elapsed >= threshold_hours:
+                warn_h, crit_h, sla_label = get_state_sla(r["status"])
+                if hours_elapsed >= warn_h:
                     if not r["is_delayed_24h"]:
                         conn.execute(
                             "UPDATE master_awb_ledger SET is_delayed_24h = 1 WHERE awb_clean = ?",
                             (r["awb_clean"],),
                         )
                     loc = r["latest_location"] or r["source"] or "Transit"
+                    is_unusual = hours_elapsed >= crit_h
+                    severity = "CRITICAL" if is_unusual else "WARNING"
+                    if is_unusual:
+                        title = (
+                            f"Unusual time in {r['status']} ({int(hours_elapsed)}h+ at {loc}, "
+                            f"SLA {int(crit_h)}h) — Contact airline to fix"
+                        )
+                    else:
+                        title = f"Delayed {int(hours_elapsed)}h+ at {loc} (Status: {r['status']}, SLA {int(warn_h)}h)"
                     self._upsert_shipment_alert(
                         conn=conn,
                         awb_clean=r["awb_clean"],
                         awb_no=r["awb_no"],
                         carrier_name=r["carrier_name"] or "",
                         alert_type="STUCK_24H",
-                        severity="WARNING",
-                        title=f"Delayed {int(hours_elapsed)}h+ at {loc} (Status: {r['status']})",
+                        severity=severity,
+                        title=title,
                         details={
                             "status": r["status"],
                             "stagnant_hours": round(hours_elapsed, 1),
+                            "sla_warning_hours": warn_h,
+                            "sla_critical_hours": crit_h,
+                            "sla_label": sla_label,
+                            "is_unusual_delay": is_unusual,
                             "location": loc,
                             "flight_code": r["flight_code"],
                             "route": f"{r['source'] or '-'} -> {r['destination'] or '-'}",
@@ -849,6 +884,7 @@ class MasterLedgerManager:
                             "status_changed_at": ref_ts,
                         },
                         now_iso=now_iso,
+                        reopen_if_dismissed=is_unusual,
                     )
                     flagged += 1
                 elif r["is_delayed_24h"]:

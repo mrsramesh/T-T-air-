@@ -152,23 +152,9 @@ def _wrap_executive_html(subject: str, body_text: str, awb_display: str, badge_l
     return f"""<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>{escaped_subject}</title></head>
-<body style="margin:0; padding:0; background-color:#f8fafc; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1e293b;">
-  <div style="max-width:660px; margin:24px auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; box-shadow:0 4px 12px rgba(0,0,0,0.05);">
-    <div style="background:linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); padding:18px 24px; color:#ffffff; display:flex; justify-content:space-between; align-items:center;">
-      <div>
-        <div style="font-size:17px; font-weight:800; letter-spacing:0.4px;">HN-One Freight Private Limited.</div>
-        <div style="font-size:11.5px; color:#93c5fd; margin-top:2px;">"Delivering Excellence, Every Mile" &middot; Air Cargo OPS &amp; Claims</div>
-      </div>
-      <div style="background:{badge_color}; color:#ffffff; font-size:11px; font-weight:700; padding:4px 10px; border-radius:20px;">
-        {html_lib.escape(badge_label)}
-      </div>
-    </div>
-    <div style="padding:14px 24px; background:#f1f5f9; border-bottom:1px solid #e2e8f0; font-size:12.5px; color:#334155;">
-      <strong>AWB:</strong> <span style="font-family:monospace; color:#1e3a8a;">{html_lib.escape(awb_display)}</span>
-    </div>
-    <div style="padding:24px; font-size:14px; line-height:1.65; color:#1e293b;">
-      {escaped_body}
-    </div>
+<body style="margin:0; padding:16px 20px; background:#ffffff; font-family:Arial, Helvetica, sans-serif; font-size:14px; color:#222222; line-height:1.55;">
+  <div style="max-width:640px;">
+    {escaped_body}
   </div>
 </body>
 </html>"""

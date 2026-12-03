@@ -13,3 +13,10 @@
 
 button ko decable karo taaki pta lagi ke kaam background me chal rha hai 
 Fix Memory Leaks and Concurrency Capping es se problem ?
+
+==========================
+point 1: thread id kese find karogi . 
+point 2 : same thread me msg kese send karogi. 
+point 3 : add more airlines 
+points4 : introduce ai for generating promtps .
+

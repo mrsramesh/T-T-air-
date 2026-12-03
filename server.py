@@ -3,6 +3,7 @@ Production Multi-Carrier REST API & Interactive Web Dashboard.
 Supports Air India Cargo (098), Lufthansa Cargo (020), Emirates SkyCargo (176), and Kuwait Airways (229).
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -10,6 +11,16 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+# Load .env variables into os.environ (without overwriting existing env vars)
+_env_path = PROJECT_ROOT / ".env"
+if _env_path.exists():
+    for _line in _env_path.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if not _line or _line.startswith("#") or "=" not in _line:
+            continue
+        _k, _v = _line.split("=", 1)
+        os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
 
 import re
 import io
@@ -451,6 +462,8 @@ class EmailConfigPayload(BaseModel):
     notify_on_flight_schedule: Optional[bool] = True
     notify_on_delivery: Optional[bool] = True
     notify_on_discrepancy: Optional[bool] = True
+    template_style: Optional[str] = "human_clean"
+    templates: Optional[Dict[str, str]] = None
 
 class TestEmailPayload(BaseModel):
     recipient: Optional[str] = None
@@ -504,6 +517,14 @@ def update_email_service_config(payload: EmailConfigPayload):
         del patch["smtp_password"]
     updated = email_service.save_config(patch)
     return {"status": "success", "message": "Email configuration saved.", "config": updated}
+
+
+@app.post("/api/v1/emails/templates/reset", tags=["Email Notifications"])
+def reset_email_templates():
+    """Resets email templates and visual style back to HN-One clean defaults."""
+    from bulk_tracker.email_service import DEFAULT_TEMPLATES
+    updated = email_service.save_config({"template_style": "human_clean", "templates": dict(DEFAULT_TEMPLATES)})
+    return {"status": "success", "config": updated}
 
 
 @app.post("/api/v1/emails/test", tags=["Email Notifications"])

@@ -2043,6 +2043,7 @@
                     <p class="page-subtitle">Real-time automated tracking email updates sent to <strong class="mono" style="color:var(--sky);">kanha123raya@gmail.com</strong>. Executive HN-One branded template with dynamic flight schedules, milestones, and delivery alerts.</p>
                 </div>
                 <div class="row-gap">
+                    <button id="btnQuickEmailToggle" class="btn btn-secondary btn-sm" onclick="toggleEmailSendingOnDemand()">🟢 Auto-Send: ON</button>
                     <button class="btn btn-secondary btn-sm" onclick="loadEmailLogs()">Refresh Log</button>
                     <button class="btn btn-primary btn-sm" onclick="triggerTestEmail()">⚡ Send Test Email</button>
                     <button class="btn btn-secondary btn-sm" onclick="openEmailConfigModal()">⚙️ Email Settings</button>
@@ -2624,7 +2625,12 @@
             <div class="modal-body stack" style="gap:16px;">
                 <!-- Recipient & Sender Card -->
                 <div class="card" style="background:var(--bg-elevated); margin-bottom:0;">
-                    <div class="card-title" style="margin-bottom:12px; font-size:13px;">1. Recipient & Executive Signature</div>
+                    <div class="row-gap" style="justify-content:space-between; margin-bottom:12px;">
+                        <div class="card-title" style="font-size:13px;">1. Recipient &amp; Executive Signature</div>
+                        <label class="row-gap" style="font-size:12.5px; font-weight:700; cursor:pointer; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); padding:4px 10px; border-radius:6px;">
+                            <input id="cfgEmailEnabled" type="checkbox" checked /> Enable Automated Email Sending
+                        </label>
+                    </div>
                     <div class="row-gap" style="flex-wrap:wrap; gap:12px;">
                         <div style="flex:1; min-width:240px;">
                             <label class="kpi-label" style="display:block; margin-bottom:6px;">Target Recipient Email</label>
@@ -2680,6 +2686,58 @@
                         <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerFlights" type="checkbox" checked /> Trigger on Flight Schedule Updates</label>
                         <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerDelivery" type="checkbox" checked /> Trigger on Delivery Confirmation</label>
                         <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerClaim" type="checkbox" checked /> Trigger on Cargo Discrepancy Alerts</label>
+                    </div>
+                </div>
+
+                <!-- Dynamic Email Templates & Style -->
+                <div class="card" style="background:var(--bg-elevated); margin-bottom:0;">
+                    <div class="row-gap" style="justify-content:space-between; margin-bottom:10px;">
+                        <div class="card-title" style="font-size:13px;">4. Dynamic Email Templates &amp; Style</div>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="resetEmailTemplatesToDefault()">↺ Reset HN-One Defaults</button>
+                    </div>
+                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:10px;">
+                        Placeholders: <code class="mono">{awb}</code> <code class="mono">{carrier}</code> <code class="mono">{origin}</code> <code class="mono">{destination}</code> <code class="mono">{status}</code> <code class="mono">{flight_inline}</code> <code class="mono">{latest_activity}</code> <code class="mono">{discrepancy}</code>
+                    </div>
+                    <div style="margin-bottom:10px;">
+                        <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">EMAIL VISUAL STYLE</label>
+                        <select id="cfgTemplateStyle" class="select" style="width:100%;">
+                            <option value="human_clean">Human-Like HN-One Clean (Matches Sent Gmail)</option>
+                            <option value="executive_card">Executive Card (Boxed Layout)</option>
+                        </select>
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">GREETING</label>
+                            <textarea id="cfgTplGreeting" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">CLOSING</label>
+                            <textarea id="cfgTplClosing" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">DEPARTED / TRANSIT</label>
+                            <textarea id="cfgTplDeparted" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">ARRIVED</label>
+                            <textarea id="cfgTplArrived" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">NOTIFIED</label>
+                            <textarea id="cfgTplNotified" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">DELIVERED</label>
+                            <textarea id="cfgTplDelivered" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">FLIGHT SCHEDULE</label>
+                            <textarea id="cfgTplFlight" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">DISCREPANCY / CLAIM</label>
+                            <textarea id="cfgTplDiscrepancy" class="input" rows="2" style="width:100%; padding:8px; font-size:12px;"></textarea>
+                        </div>
                     </div>
                 </div>
 
@@ -4462,7 +4520,7 @@
             const listEl = document.getElementById('profileAlertsList');
             if (!listEl) return;
 
-            const isClaimAlert = a => (a.severity === 'CRITICAL' || a.alert_type === 'CARGO_DISCREPANCY');
+            const isClaimAlert = a => (a.alert_type === 'CARGO_DISCREPANCY');
             const claimCount = persistentAlertsCache.filter(isClaimAlert).length;
             const delayCount = persistentAlertsCache.length - claimCount;
             const elAll = document.getElementById('alertFilterCountAll');
@@ -4486,25 +4544,61 @@
                 return;
             }
             listEl.innerHTML = filtered.map(a => {
-                const isCrit = isClaimAlert(a);
-                const badge = isCrit
-                    ? '<span class="badge badge-rose">CLAIM · CARGO LOSS</span>'
-                    : '<span class="badge badge-amber">DELAYED 24H+</span>';
+                const isClaim = isClaimAlert(a);
+                const d = a.details || {};
+                const isUnusualDelay = !isClaim && (a.severity === 'CRITICAL' || d.is_unusual_delay);
+
+                let badge = '<span class="badge badge-amber">⏱ DELAYED</span>';
+                let cardStyle = 'background:var(--bg-elevated); padding:13px 15px; border-left:3px solid var(--amber);';
+                if (isClaim) {
+                    badge = '<span class="badge badge-rose">🚨 CARGO LOSS / CLAIM</span>';
+                    cardStyle = 'background:var(--bg-elevated); padding:13px 15px; border:1px solid rgba(244,63,94,0.35); border-left:3px solid var(--rose);';
+                } else if (isUnusualDelay) {
+                    badge = '<span class="badge" style="background:rgba(249,115,22,0.16); color:#fb923c; border:1px solid rgba(249,115,22,0.45);">⚠️ UNUSUAL DELAY · ESCALATE</span>';
+                    cardStyle = 'background:var(--bg-elevated); padding:13px 15px; border:1px solid rgba(249,115,22,0.35); border-left:3px solid #f97316;';
+                }
+
+                const hrs = d.stagnant_hours ? `${Math.round(d.stagnant_hours)}h` : '';
+                const loc = d.location ? `${d.location}` : '';
+                const slaTxt = d.sla_critical_hours ? `SLA ${d.sla_warning_hours || 24}h / ${d.sla_critical_hours}h` : '';
+                const metaChips = [
+                    hrs ? `⏱ Stuck: ${hrs}` : '',
+                    loc ? `📍 ${loc}` : '',
+                    slaTxt ? `📏 ${slaTxt}` : '',
+                ].filter(Boolean).map(m => `<span style="background:rgba(148,163,184,0.1); color:var(--text-secondary); padding:2px 8px; border-radius:4px; font-size:11px;">${escHtml(m)}</span>`).join('');
+
                 return `
-                    <div class="card" style="background:var(--bg-elevated); padding:12px 14px;">
-                        <div class="row-gap" style="justify-content:space-between;">
-                            <div class="row-gap">
+                    <div class="card" style="${cardStyle}">
+                        <div class="row-gap" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                            <div class="row-gap" style="flex-wrap:wrap; gap:8px;">
                                 ${badge}
-                                <strong class="mono">${escHtml(a.awb_no)}</strong>
+                                <strong class="mono" style="font-size:13.5px;">${escHtml(a.awb_no)}</strong>
                                 <span style="font-size:12px; color:var(--text-secondary);">${escHtml(a.carrier_name || '')}</span>
                                 <span class="badge badge-neutral">${escHtml(a.current_status || 'ACTIVE')}</span>
                             </div>
-                            <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal'); inspectAlertAwb('${escHtml(a.awb_no)}')">Inspect</button>
+                            <div class="row-gap" style="gap:6px;">
+                                ${!isClaim ? `<button class="btn btn-primary btn-sm" onclick="contactAirlineForAlert('${escHtml(a.awb_no)}', '${escHtml(a.title)}')">✉️ Contact Airline</button>` : ''}
+                                <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal'); inspectAlertAwb('${escHtml(a.awb_no)}')">Inspect</button>
+                            </div>
                         </div>
-                        <div style="font-size:12.5px; margin-top:6px;">${escHtml(a.title)}</div>
+                        <div style="font-size:12.5px; margin-top:8px; color:${isUnusualDelay ? '#fdba74' : 'var(--text-primary)'}; font-weight:${isUnusualDelay ? '600' : '500'};">${escHtml(a.title)}</div>
+                        ${metaChips ? `<div class="row-gap" style="gap:6px; margin-top:7px; flex-wrap:wrap;">${metaChips}</div>` : ''}
                     </div>
                 `;
             }).join('');
+        }
+
+        function contactAirlineForAlert(awbNo, reasonTitle) {
+            closeModalById('profileModal');
+            switchMainTab('emails');
+            switchEmailTableView('copilot');
+            const awbEl = document.getElementById('cpAwbInput');
+            const typeEl = document.getElementById('cpCaseType');
+            const discEl = document.getElementById('cpDiscrepancy');
+            if (awbEl) awbEl.value = awbNo || '';
+            if (typeEl) typeEl.value = 'DELAY_ESCALATION';
+            if (discEl) discEl.value = reasonTitle || '';
+            generateCopilotDrafts();
         }
 
         function renderGlobalAlertBanner() {
@@ -4517,13 +4611,17 @@
             }
             wrap.classList.remove('hidden');
             wrap.innerHTML = activeAlertsCache.map(a => {
-                const isCrit = a.severity === 'CRITICAL' || a.alert_type === 'CARGO_DISCREPANCY';
-                const cls = isCrit ? 'alert-critical' : 'alert-warning';
-                const typeBadge = isCrit
-                    ? '<span class="badge badge-rose">CLAIM ALERT · CARGO LOSS</span>'
-                    : '<span class="badge badge-amber">DELAYED 24H+</span>';
+                const isClaim = a.alert_type === 'CARGO_DISCREPANCY';
                 const d = a.details || {};
-                const extra = isCrit
+                const isUnusualDelay = !isClaim && (a.severity === 'CRITICAL' || d.is_unusual_delay);
+                const isCrit = isClaim || isUnusualDelay || a.severity === 'CRITICAL';
+                const cls = isCrit ? 'alert-critical' : 'alert-warning';
+                const typeBadge = isClaim
+                    ? '<span class="badge badge-rose">🚨 CARGO LOSS / CLAIM</span>'
+                    : (isUnusualDelay
+                        ? '<span class="badge" style="background:rgba(249,115,22,0.16); color:#fb923c; border:1px solid rgba(249,115,22,0.45);">⚠️ UNUSUAL DELAY</span>'
+                        : '<span class="badge badge-amber">⏱ DELAYED</span>');
+                const extra = isClaim
                     ? (d.location ? `Last loc: ${d.location}` : '')
                     : (d.route ? `${d.route} · Flight: ${d.flight_code || '-'}` : '');
                 return `
@@ -4536,6 +4634,7 @@
                             ${extra ? `<span class="mono" style="font-size:11.5px; color:var(--text-muted);">(${escHtml(extra)})</span>` : ''}
                         </div>
                         <div class="row-gap">
+                            ${!isClaim ? `<button class="btn btn-primary btn-sm" onclick="contactAirlineForAlert('${escHtml(a.awb_no)}', '${escHtml(a.title)}')">✉️ Contact Airline</button>` : ''}
                             <button class="btn btn-secondary btn-sm" onclick="inspectAlertAwb('${escHtml(a.awb_no)}')">Inspect</button>
                             <button class="alert-close-btn" title="Dismiss Alert" aria-label="Dismiss Alert" onclick="dismissAlert(${a.id})">×</button>
                         </div>
@@ -5624,6 +5723,7 @@
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const cfg = await res.json();
 
+                const enabledInp = document.getElementById('cfgEmailEnabled');
                 const recInp = document.getElementById('cfgEmailRecipient');
                 const senderInp = document.getElementById('cfgEmailSenderName');
                 const hostInp = document.getElementById('cfgEmailSmtpHost');
@@ -5631,6 +5731,9 @@
                 const userInp = document.getElementById('cfgEmailSmtpUser');
                 const passInp = document.getElementById('cfgEmailSmtpPass');
                 const tlsInp = document.getElementById('cfgEmailUseTls');
+
+                if (enabledInp) enabledInp.checked = cfg.enabled !== false;
+                updateQuickEmailToggleBtn(cfg.enabled !== false);
 
                 if (recInp) recInp.value = cfg.recipient_email || cfg.recipient || 'kanha123raya@gmail.com';
                 if (senderInp) senderInp.value = cfg.sender_name || 'kanhiya lal';
@@ -5650,6 +5753,18 @@
                 if (trigDelivery) trigDelivery.checked = cfg.notify_on_delivery !== false;
                 if (trigClaim) trigClaim.checked = cfg.notify_on_discrepancy !== false;
 
+                const tpls = cfg.templates || {};
+                const styleSel = document.getElementById('cfgTemplateStyle');
+                if (styleSel) styleSel.value = cfg.template_style || 'human_clean';
+                if (document.getElementById('cfgTplGreeting')) document.getElementById('cfgTplGreeting').value = tpls.greeting || '';
+                if (document.getElementById('cfgTplClosing')) document.getElementById('cfgTplClosing').value = tpls.closing || '';
+                if (document.getElementById('cfgTplDeparted')) document.getElementById('cfgTplDeparted').value = tpls.departed || '';
+                if (document.getElementById('cfgTplArrived')) document.getElementById('cfgTplArrived').value = tpls.arrived || '';
+                if (document.getElementById('cfgTplNotified')) document.getElementById('cfgTplNotified').value = tpls.notified || '';
+                if (document.getElementById('cfgTplDelivered')) document.getElementById('cfgTplDelivered').value = tpls.delivered || '';
+                if (document.getElementById('cfgTplFlight')) document.getElementById('cfgTplFlight').value = tpls.flight_schedule || '';
+                if (document.getElementById('cfgTplDiscrepancy')) document.getElementById('cfgTplDiscrepancy').value = tpls.discrepancy || '';
+
                 document.getElementById('emailConfigModal').classList.add('open');
             } catch (err) {
                 showToast(`Failed to load config: ${err.message}`);
@@ -5659,7 +5774,9 @@
         async function saveEmailConfig() {
             try {
                 const recipientVal = document.getElementById('cfgEmailRecipient')?.value.trim() || 'kanha123raya@gmail.com';
+                const enabledVal = document.getElementById('cfgEmailEnabled')?.checked ?? true;
                 const payload = {
+                    enabled: enabledVal,
                     recipient_email: recipientVal,
                     sender_name: document.getElementById('cfgEmailSenderName')?.value.trim() || 'kanhiya lal',
                     smtp_host: document.getElementById('cfgEmailSmtpHost')?.value.trim() || "",
@@ -5669,7 +5786,18 @@
                     notify_on_status_change: document.getElementById('cfgTriggerStatus')?.checked ?? true,
                     notify_on_flight_schedule: document.getElementById('cfgTriggerFlights')?.checked ?? true,
                     notify_on_delivery: document.getElementById('cfgTriggerDelivery')?.checked ?? true,
-                    notify_on_discrepancy: document.getElementById('cfgTriggerClaim')?.checked ?? true
+                    notify_on_discrepancy: document.getElementById('cfgTriggerClaim')?.checked ?? true,
+                    template_style: document.getElementById('cfgTemplateStyle')?.value || 'human_clean',
+                    templates: {
+                        greeting: document.getElementById('cfgTplGreeting')?.value || '',
+                        closing: document.getElementById('cfgTplClosing')?.value || '',
+                        departed: document.getElementById('cfgTplDeparted')?.value || '',
+                        arrived: document.getElementById('cfgTplArrived')?.value || '',
+                        notified: document.getElementById('cfgTplNotified')?.value || '',
+                        delivered: document.getElementById('cfgTplDelivered')?.value || '',
+                        flight_schedule: document.getElementById('cfgTplFlight')?.value || '',
+                        discrepancy: document.getElementById('cfgTplDiscrepancy')?.value || '',
+                    }
                 };
 
                 const passVal = document.getElementById('cfgEmailSmtpPass')?.value;
@@ -5683,6 +5811,7 @@
                 const json = await res.json();
                 if (json.status === 'success') {
                     showToast('Email settings updated successfully!');
+                    updateQuickEmailToggleBtn(enabledVal);
                     closeModalById('emailConfigModal');
                     const kpiRec = document.getElementById('emailKpiRecipient');
                     if (kpiRec) kpiRec.textContent = recipientVal;
@@ -5692,6 +5821,54 @@
                 }
             } catch (err) {
                 showToast(`Error saving config: ${err.message}`);
+            }
+        }
+
+        let _emailSendingEnabled = true;
+
+        function updateQuickEmailToggleBtn(isEnabled) {
+            _emailSendingEnabled = !!isEnabled;
+            const btn = document.getElementById('btnQuickEmailToggle');
+            if (!btn) return;
+            if (_emailSendingEnabled) {
+                btn.textContent = '🟢 Auto-Send: ON';
+                btn.style.borderColor = 'rgba(16,185,129,0.45)';
+                btn.style.color = 'var(--emerald)';
+            } else {
+                btn.textContent = '🔴 Auto-Send: OFF';
+                btn.style.borderColor = 'rgba(244,63,94,0.45)';
+                btn.style.color = 'var(--rose)';
+            }
+        }
+
+        async function toggleEmailSendingOnDemand() {
+            const nextState = !_emailSendingEnabled;
+            try {
+                const res = await fetch('/api/v1/emails/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled: nextState }),
+                });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    updateQuickEmailToggleBtn(nextState);
+                    const chk = document.getElementById('cfgEmailEnabled');
+                    if (chk) chk.checked = nextState;
+                    showToast(`Automated Email Sending turned ${nextState ? 'ON' : 'OFF'}`, nextState ? 'success' : 'warning');
+                }
+            } catch (e) {
+                showToast('Toggle error: ' + e.message, 'error');
+            }
+        }
+
+        async function resetEmailTemplatesToDefault() {
+            try {
+                const res = await fetch('/api/v1/emails/templates/reset', { method: 'POST' });
+                if (!res.ok) throw new Error('Reset failed');
+                showToast('Templates reset to HN-One clean defaults', 'success');
+                openEmailConfigModal();
+            } catch (err) {
+                showToast('Reset error: ' + err.message, 'error');
             }
         }
 

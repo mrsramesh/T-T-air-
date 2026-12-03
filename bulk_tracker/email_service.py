@@ -27,10 +27,22 @@ logger = logging.getLogger("bulk_tracker.email_service")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BANNER_IMAGE_PATH = PROJECT_ROOT / "static" / "images" / "hnone_banner.jpg"
 
+DEFAULT_TEMPLATES = {
+    "greeting": "Dear Sir/Ma’am,\n\nGreetings From HN-One,",
+    "departed": "Kindly note the shipment has departed from {origin}{flight_inline}.",
+    "arrived": "Kindly note that the shipment has arrived at the {destination} destination.",
+    "notified": "Kindly note that the shipment has notified at the {destination} destination.",
+    "delivered": "Kindly note that the shipment was delivered (DLV) at the {destination} destination.",
+    "flight_schedule": "Please find the tentative flight schedule below for your reference:",
+    "discrepancy": "Important Notice: A cargo quantity/weight discrepancy was reported by {carrier} for AWB {awb}: {discrepancy}.",
+    "status_update": "Kindly note the latest update for AWB {awb} ({origin} -> {destination}): {latest_activity} (Status: {status}).",
+    "closing": "Thanks & Best Regards",
+}
+
 DEFAULT_CONFIG = {
     "enabled": True,
     "recipient_email": "kanha123raya@gmail.com",
-    "sender_name": "kanhiya lal",
+    "sender_name": "Jatin KoHLi",
     "sender_title": "Ocean/Air OPS. & C.S",
     "company_name": "HN-One Freight Private Limited.",
     "company_tagline": '"Delivering Excellence, Every Mile"',
@@ -47,7 +59,22 @@ DEFAULT_CONFIG = {
     "notify_on_flight_schedule": True,
     "notify_on_delivery": True,
     "notify_on_discrepancy": True,
+    "template_style": "human_clean",
+    "templates": dict(DEFAULT_TEMPLATES),
 }
+
+
+class _SafeDict(dict):
+    def __missing__(self, key):
+        return "{" + key + "}"
+
+
+def render_email_template(template_str: str, context: Dict[str, Any]) -> str:
+    """Safely renders a user-editable email template with fallback for unknown placeholders."""
+    try:
+        return (template_str or "").format_map(_SafeDict(context))
+    except Exception:
+        return template_str or ""
 
 
 class EmailNotificationService:
@@ -56,6 +83,9 @@ class EmailNotificationService:
     def __init__(self, ledger_manager=None):
         self.ledger = ledger_manager
         self._lock = threading.Lock()
+        self._smtp_send_lock = threading.Lock()
+        self._last_smtp_sent_ts: float = 0.0
+        self._min_smtp_interval_sec: float = 1.5
         self._banner_base64: Optional[str] = None
         self._load_banner_base64()
 
@@ -70,14 +100,18 @@ class EmailNotificationService:
     def get_config(self) -> Dict[str, Any]:
         """Loads email configuration from database kv store or fallback defaults."""
         cfg = dict(DEFAULT_CONFIG)
+        cfg["templates"] = dict(DEFAULT_TEMPLATES)
         if self.ledger:
             try:
                 val = self.ledger.get_setting("email_notification_config", None)
                 if val:
-                    if isinstance(val, str):
-                        cfg.update(json.loads(val))
-                    elif isinstance(val, dict):
-                        cfg.update(val)
+                    loaded = json.loads(val) if isinstance(val, str) else (val if isinstance(val, dict) else {})
+                    loaded_tpls = loaded.pop("templates", None)
+                    cfg.update(loaded)
+                    if isinstance(loaded_tpls, dict):
+                        merged_tpls = dict(DEFAULT_TEMPLATES)
+                        merged_tpls.update({k: v for k, v in loaded_tpls.items() if v is not None})
+                        cfg["templates"] = merged_tpls
             except Exception as e:
                 logger.warning(f"Failed to load email config from DB: {e}")
         return cfg
@@ -85,13 +119,27 @@ class EmailNotificationService:
     def save_config(self, patch: Dict[str, Any]) -> Dict[str, Any]:
         """Saves updated email configuration into DB kv store."""
         cur = self.get_config()
-        cur.update(patch)
+        patch_copy = dict(patch)
+        if isinstance(patch_copy.get("templates"), dict):
+            merged = dict(cur.get("templates") or DEFAULT_TEMPLATES)
+            merged.update(patch_copy.pop("templates"))
+            cur["templates"] = merged
+        cur.update(patch_copy)
         if self.ledger:
             try:
                 self.ledger.save_setting("email_notification_config", json.dumps(cur))
             except Exception as e:
                 logger.error(f"Failed to save email config to DB: {e}")
         return cur
+
+    @staticmethod
+    def _extract_airport_code(val: Any) -> str:
+        """Normalizes airport field whether it is a string ('DEL') or dict ({'code': 'DEL', 'name': 'Delhi'})."""
+        if isinstance(val, dict):
+            code = (val.get("code") or val.get("iata") or "").strip()
+            name = (val.get("name") or "").strip()
+            return code or name
+        return str(val or "").strip()
 
     def _format_flight_schedule_text(self, record: UnifiedTrackingRecord) -> str:
         """Extracts and formats flight schedule lines from record flights or flight_details."""
@@ -102,18 +150,19 @@ class EmailNotificationService:
         if record_flights and isinstance(record_flights, list):
             for fl in record_flights:
                 if isinstance(fl, dict):
-                    f_no = fl.get("flight_number") or fl.get("flight_no") or ""
-                    f_date = fl.get("departure_date") or fl.get("date") or ""
-                    f_dept = fl.get("departure_airport") or fl.get("origin") or ""
-                    f_arr = fl.get("arrival_airport") or fl.get("destination") or ""
+                    f_no = str(fl.get("flight_number") or fl.get("flight_no") or "").strip()
+                    f_date = str(fl.get("departure_date") or fl.get("date") or "").strip()
+                    f_dept = self._extract_airport_code(fl.get("departure_airport") or fl.get("origin") or "")
+                    f_arr = self._extract_airport_code(fl.get("arrival_airport") or fl.get("destination") or "")
                 else:
-                    f_no = getattr(fl, "flight_number", None) or getattr(fl, "flight_no", "")
-                    f_date = getattr(fl, "departure_date", "") or getattr(fl, "date", "")
-                    f_dept = getattr(fl, "departure_airport", "") or getattr(fl, "origin", "")
-                    f_arr = getattr(fl, "arrival_airport", "") or getattr(fl, "destination", "")
+                    f_no = str(getattr(fl, "flight_number", None) or getattr(fl, "flight_no", "") or "").strip()
+                    f_date = str(getattr(fl, "departure_date", "") or getattr(fl, "date", "") or "").strip()
+                    f_dept = self._extract_airport_code(getattr(fl, "departure_airport", "") or getattr(fl, "origin", ""))
+                    f_arr = self._extract_airport_code(getattr(fl, "arrival_airport", "") or getattr(fl, "destination", ""))
                 if f_no:
-                    line = f"{f_no} {f_date} {f_dept} - {f_arr}".strip()
-                    flights.append(line)
+                    route = f"{f_dept} - {f_arr}".strip(" -")
+                    parts = [p for p in (f_no, f_date, route) if p]
+                    flights.append(" ".join(parts))
 
         if not flights and record.flight_details and record.flight_details != "---":
             # parse e.g. "MS5518 28 NOV 2026 DEL - CAI, MS0839 29 NOV 2026 CAI - JNB"
@@ -137,16 +186,16 @@ class EmailNotificationService:
         if record_flights and isinstance(record_flights, list):
             for fl in record_flights:
                 if isinstance(fl, dict):
-                    f_no = fl.get("flight_number") or fl.get("flight_no") or ""
-                    f_date = fl.get("departure_date") or fl.get("date") or "---"
-                    f_dept = fl.get("departure_airport") or fl.get("origin") or ""
-                    f_arr = fl.get("arrival_airport") or fl.get("destination") or ""
+                    f_no = str(fl.get("flight_number") or fl.get("flight_no") or "").strip()
+                    f_date = str(fl.get("departure_date") or fl.get("date") or "---").strip()
+                    f_dept = self._extract_airport_code(fl.get("departure_airport") or fl.get("origin") or "")
+                    f_arr = self._extract_airport_code(fl.get("arrival_airport") or fl.get("destination") or "")
                     f_st = fl.get("status") or "SCHEDULED"
                 else:
-                    f_no = getattr(fl, "flight_number", None) or getattr(fl, "flight_no", "")
-                    f_date = getattr(fl, "departure_date", "") or getattr(fl, "date", "")
-                    f_dept = getattr(fl, "departure_airport", "") or getattr(fl, "origin", "")
-                    f_arr = getattr(fl, "arrival_airport", "") or getattr(fl, "destination", "")
+                    f_no = str(getattr(fl, "flight_number", None) or getattr(fl, "flight_no", "") or "").strip()
+                    f_date = str(getattr(fl, "departure_date", "") or getattr(fl, "date", "") or "").strip()
+                    f_dept = self._extract_airport_code(getattr(fl, "departure_airport", "") or getattr(fl, "origin", ""))
+                    f_arr = self._extract_airport_code(getattr(fl, "arrival_airport", "") or getattr(fl, "destination", ""))
                     f_st = getattr(fl, "status", "") or "SCHEDULED"
                 if f_no:
                     flights.append({
@@ -222,6 +271,9 @@ class EmailNotificationService:
         ...
         """
         cfg = self.get_config()
+        tpls = cfg.get("templates") or DEFAULT_TEMPLATES
+        template_style = (cfg.get("template_style") or "human_clean").strip().lower()
+
         awb = record.awb or record.raw_input
         carrier = record.carrier_name or "Airline Carrier"
         origin = record.origin or "---"
@@ -230,6 +282,22 @@ class EmailNotificationService:
         pieces = record.pieces if record.pieces is not None else "---"
         weight = record.weight or "---"
         latest_act = record.latest_activity or record.status_detail or "---"
+        flight_text = self._format_flight_schedule_text(record)
+        flight_inline = f" ({record.flight_details})" if getattr(record, "flight_details", None) and record.flight_details != "---" else ""
+
+        tpl_ctx = {
+            "awb": awb,
+            "carrier": carrier,
+            "origin": origin,
+            "destination": dest,
+            "status": status,
+            "pieces": pieces,
+            "weight": weight,
+            "latest_activity": latest_act,
+            "flight_summary": record.flight_details or "---",
+            "flight_inline": flight_inline,
+            "discrepancy": change_summary,
+        }
 
         # Build Dynamic Subject: Single-thread conversation in Gmail / Outlook
         if thread_seq > 1:
@@ -237,34 +305,35 @@ class EmailNotificationService:
         else:
             subject = f"[HN-One Update] AWB {awb} - {change_summary}"
 
-        # Build Update Section Text
-        flight_text = self._format_flight_schedule_text(record)
-        update_text_lines = []
-
-        if update_type == "FLIGHT_SCHEDULE" or flight_text:
-            update_text_lines.append("Please find the flight schedule below for your reference:")
-            if flight_text:
-                update_text_lines.append(flight_text)
-            update_text_lines.append(f"\nShipment Status Details:\nAWB Number : {awb}\nCarrier    : {carrier}\nRouting    : {origin} -> {dest}\nPieces / Wt: {pieces} pcs / {weight}\nCurrent St.: {status}")
-            if latest_act and latest_act != "---":
-                update_text_lines.append(f"Latest Act.: {latest_act}")
-        elif update_type == "DELIVERED" or status.upper() == "DELIVERED":
-            update_text_lines.append("We are pleased to inform you that your shipment has been successfully delivered:")
-            update_text_lines.append(f"\nAWB Number : {awb}\nCarrier    : {carrier}\nStatus     : DELIVERED\nDestination: {dest}\nPieces / Wt: {pieces} pcs / {weight}")
-            if latest_act and latest_act != "---":
-                update_text_lines.append(f"Delivery Details: {latest_act}")
-        elif update_type == "CARGO_DISCREPANCY":
-            update_text_lines.append("Important Notice: A cargo quantity/weight discrepancy was reported by the airline carrier:")
-            update_text_lines.append(f"\nAWB Number : {awb}\nCarrier    : {carrier}\nDiscrepancy: {change_summary}\nCurrent St.: {status}\nLocation   : {origin} -> {dest}")
+        # Build natural human-like main message using dynamic editable templates
+        st_upper = status.upper()
+        if update_type == "CARGO_DISCREPANCY":
+            main_msg = render_email_template(tpls.get("discrepancy", DEFAULT_TEMPLATES["discrepancy"]), tpl_ctx)
+        elif update_type == "DELIVERED" or st_upper == "DELIVERED":
+            main_msg = render_email_template(tpls.get("delivered", DEFAULT_TEMPLATES["delivered"]), tpl_ctx)
+        elif "NOTIF" in st_upper or "NOTIFIED" in latest_act.upper():
+            main_msg = render_email_template(tpls.get("notified", DEFAULT_TEMPLATES["notified"]), tpl_ctx)
+        elif "ARRIV" in st_upper:
+            main_msg = render_email_template(tpls.get("arrived", DEFAULT_TEMPLATES["arrived"]), tpl_ctx)
+        elif "DEPART" in st_upper or "TRANSIT" in st_upper:
+            main_msg = render_email_template(tpls.get("departed", DEFAULT_TEMPLATES["departed"]), tpl_ctx)
+        elif update_type == "FLIGHT_SCHEDULE":
+            main_msg = render_email_template(tpls.get("flight_schedule", DEFAULT_TEMPLATES["flight_schedule"]), tpl_ctx)
         else:
-            update_text_lines.append("Please find the latest shipment status update below for your reference:")
-            update_text_lines.append(f"\nAWB Number : {awb}\nCarrier    : {carrier}\nCurrent St.: {status}\nLatest Act.: {latest_act}\nRouting    : {origin} -> {dest}\nPieces / Wt: {pieces} pcs / {weight}")
-            if flight_text:
-                update_text_lines.append(f"\n{flight_text}")
+            main_msg = render_email_template(tpls.get("status_update", DEFAULT_TEMPLATES["status_update"]), tpl_ctx)
 
-        # Thread Journey History for PlainText (Consolidated Single Thread view)
+        greeting_text = render_email_template(tpls.get("greeting", DEFAULT_TEMPLATES["greeting"]), tpl_ctx)
+        closing_text = render_email_template(tpls.get("closing", DEFAULT_TEMPLATES["closing"]), tpl_ctx)
+
+        update_text_lines = [main_msg]
+        if flight_text:
+            update_text_lines.append(flight_text)
+        elif latest_act and latest_act != "---" and latest_act not in main_msg:
+            update_text_lines.append(f"Latest Update: {latest_act}")
+
+        # Thread Journey History (only included in executive_card mode; kept clean in human_clean mode)
         thread_text_block = ""
-        if thread_history and len(thread_history) > 0:
+        if template_style == "executive_card" and thread_history and len(thread_history) > 0:
             hist_lines = [
                 "\n════════════════════════════════════════════════════════════",
                 f"📜 SHIPMENT THREAD JOURNEY HISTORY (AWB {awb}) — Total Updates: {thread_seq}",
@@ -282,20 +351,18 @@ class EmailNotificationService:
         update_content_text = "\n".join(update_text_lines)
 
         # Plain Text Body
-        body_text = f"""Dear Sir/Ma’am,
-
-Greetings From HN-One,
+        body_text = f"""{greeting_text}
 
 {update_content_text}
 {thread_text_block}
-Thanks & Best Regards
-{cfg.get('sender_name', 'kanhiya lal')}
+{closing_text}
+{cfg.get('sender_name', 'Jatin KoHLi')}
 {cfg.get('sender_title', 'Ocean/Air OPS. & C.S')}
 {cfg.get('company_name', 'HN-One Freight Private Limited.')}
 {cfg.get('company_tagline', '"Delivering Excellence, Every Mile"')}
 Mobile : {cfg.get('company_phone', '+91 9711990524')}
-Email : info@hnonefreight.com
-Website : www.hnonefreight.com
+Email : {cfg.get('company_email', 'info@hnonefreight.com')}
+Website : {cfg.get('company_website', 'www.hnonefreight.com')}
 """
 
         # HTML Body
@@ -344,6 +411,57 @@ Website : www.hnonefreight.com
                 {''.join(hist_items)}
             </div>
             """
+
+        if template_style != "executive_card":
+            # Human-Like HN-One Clean Email (matches real info@hnonefreight.com Sent emails)
+            import html as _html
+            greeting_html = "<br>".join(_html.escape(greeting_text).splitlines())
+            main_msg_html = _html.escape(main_msg).replace("\n", "<br>")
+            flight_lines_html = ""
+            if flight_text:
+                flight_lines_html = (
+                    '<div style="margin-top:8px;">'
+                    + "<br>".join(_html.escape(flight_text).splitlines())
+                    + "</div>"
+                )
+            elif latest_act and latest_act != "---" and latest_act not in main_msg:
+                flight_lines_html = f'<div style="margin-top:8px; color:#334155;">{_html.escape(latest_act)}</div>'
+
+            banner_clean = ""
+            if self._banner_base64:
+                banner_clean = '<div style="margin-top:14px;"><img src="cid:hnone_banner" alt="HN-One Freight" style="max-width:100%; width:460px; height:auto; display:block;" /></div>'
+
+            body_html = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0; padding:16px 20px; background:#ffffff; font-family:Arial, Helvetica, sans-serif; font-size:14px; color:#222222; line-height:1.55;">
+  <div style="max-width:640px;">
+    <div style="margin-bottom:14px;">{greeting_html}</div>
+    <div style="margin-bottom:18px;">
+      {main_msg_html}
+      {flight_lines_html}
+    </div>
+    <div style="margin-top:18px; font-size:13px; line-height:1.45; color:#222222;">
+      <div style="font-size:12px; color:#444444;">{_html.escape(closing_text)}</div>
+      <div style="font-weight:700; margin-top:2px;">{_html.escape(cfg.get('sender_name', 'Jatin KoHLi'))}</div>
+      <div style="font-weight:700;">{_html.escape(cfg.get('sender_title', 'Ocean/Air OPS. & C.S'))}</div>
+      <div style="font-weight:700; color:#1e4b8f; font-size:14px; margin-top:2px;">{_html.escape(cfg.get('company_name', 'HN-One Freight Private Limited.'))}</div>
+      <div style="font-style:italic; color:#6b7280; font-size:12.5px;">{_html.escape(cfg.get('company_tagline', '"Delivering Excellence, Every Mile"'))}</div>
+      <div style="margin-top:6px; font-size:12.5px;">
+        Mobile : <a href="tel:{_html.escape(cfg.get('company_phone', '+91 9711990524'))}" style="color:#1155cc; text-decoration:underline;">{_html.escape(cfg.get('company_phone', '+91 9711990524'))}</a><br>
+        Email : <a href="mailto:{_html.escape(cfg.get('company_email', 'info@hnonefreight.com'))}" style="color:#1155cc; text-decoration:underline;">{_html.escape(cfg.get('company_email', 'info@hnonefreight.com'))}</a><br>
+        Website : <a href="http://{_html.escape(cfg.get('company_website', 'www.hnonefreight.com'))}" style="color:#1155cc; text-decoration:underline;">{_html.escape(cfg.get('company_website', 'www.hnonefreight.com'))}</a>
+      </div>
+      {banner_clean}
+    </div>
+  </div>
+</body>
+</html>"""
+            return {
+                "subject": subject,
+                "body_text": body_text,
+                "body_html": body_html,
+            }
 
         body_html = f"""<!DOCTYPE html>
 <html>
@@ -517,7 +635,9 @@ Website : www.hnonefreight.com
         smtp_user = (cfg.get("smtp_user") or "").strip()
         smtp_pass = (cfg.get("smtp_password") or "").strip()
         smtp_port = int(cfg.get("smtp_port") or 587)
-        smtp_from = (cfg.get("smtp_from") or "info@hnonefreight.com").strip()
+        smtp_from = (cfg.get("smtp_from") or "").strip()
+        if not smtp_from or (smtp_from == "info@hnonefreight.com" and smtp_user and smtp_user != "info@hnonefreight.com"):
+            smtp_from = smtp_user or "info@hnonefreight.com"
 
         # Check if live SMTP is configured
         if smtp_host and smtp_user:
@@ -556,11 +676,31 @@ Website : www.hnonefreight.com
                     except Exception as img_err:
                         logger.warning(f"Failed to attach CID banner image: {img_err}")
 
-                with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                    if cfg.get("smtp_use_tls", True):
-                        server.starttls()
-                    server.login(smtp_user, smtp_pass)
-                    server.sendmail(smtp_from, [target_email], msg.as_string())
+                # Rate-limited sequential SMTP send to prevent Gmail 421/rate-limit bans during bulk Safe Chunked runs
+                last_err = None
+                for attempt in range(3):
+                    try:
+                        with self._smtp_send_lock:
+                            elapsed = time.time() - self._last_smtp_sent_ts
+                            if elapsed < self._min_smtp_interval_sec:
+                                time.sleep(self._min_smtp_interval_sec - elapsed)
+                            with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
+                                if cfg.get("smtp_use_tls", True):
+                                    server.starttls()
+                                server.login(smtp_user, smtp_pass)
+                                server.sendmail(smtp_from, [target_email], msg.as_string())
+                            self._last_smtp_sent_ts = time.time()
+                        last_err = None
+                        break
+                    except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, smtplib.SMTPResponseException) as smtp_err:
+                        last_err = smtp_err
+                        code = getattr(smtp_err, "smtp_code", 0)
+                        if attempt < 2 and (code in (0, 421, 450, 451, 454) or isinstance(smtp_err, smtplib.SMTPServerDisconnected)):
+                            time.sleep(2.0 * (attempt + 1))
+                            continue
+                        raise
+                if last_err:
+                    raise last_err
 
                 status = "SENT"
                 logger.info(f"Live email dispatched successfully to {target_email} for AWB {awb_no} (Thread #{thread_seq})")

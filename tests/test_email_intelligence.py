@@ -194,3 +194,39 @@ def test_auto_sync_cases_from_active_alerts(temp_ledger):
     assert len(cases) == 1
     assert cases[0]["case_type"] == "DELAY_ESCALATION"
     assert "077-59482135" in cases[0]["airline_draft_subject"]
+
+
+def test_human_clean_html_and_dynamic_templates(temp_ledger):
+    from bulk_tracker.email_service import EmailNotificationService
+    from bulk_tracker.models import UnifiedTrackingRecord
+
+    es = EmailNotificationService(ledger_manager=temp_ledger)
+    es.save_config({
+        "template_style": "human_clean",
+        "templates": {"arrived": "Custom Arrived: AWB {awb} reached {destination} safely."},
+    })
+    rec = UnifiedTrackingRecord(
+        awb="020-04637566",
+        raw_input="020-04637566",
+        carrier_prefix="020",
+        carrier_name="Lufthansa Cargo",
+        origin="DEL",
+        destination="LAX",
+        status="ARRIVED",
+        latest_activity="Arrived at LAX",
+        raw_data={
+            "flights": [
+                {
+                    "flight_number": "LH761",
+                    "departure_airport": {"code": "DEL", "name": "Delhi"},
+                    "arrival_airport": {"code": "FRA", "name": "Frankfurt"},
+                }
+            ]
+        },
+    )
+    content = es.generate_email_content(rec, "STATUS_CHANGE", "Status updated to ARRIVED")
+    assert "Custom Arrived: AWB 020-04637566 reached LAX safely." in content["body_text"]
+    assert "LH761 DEL - FRA" in content["body_text"]
+    assert "{'code':" not in content["body_text"]
+    assert "AeroTrack Pro" not in content["body_html"]
+    assert "Single-Thread Journey Timeline" not in content["body_html"]
