@@ -1091,6 +1091,11 @@
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
                     <span>Acmes</span>
                 </button>
+                <button class="nav-tab" data-tab="emails" onclick="switchMainTab('emails')">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                    <span>Emails</span>
+                    <span id="navEmailBadge" class="nav-badge hidden">0</span>
+                </button>
                 <button class="nav-tab" data-tab="problem" onclick="switchMainTab('problem')">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                     <span>Problem</span>
@@ -2029,7 +2034,99 @@
         </section>
 
         <!-- ===============================================================
-             TAB 5: PROBLEM (Live Runtime + Architectural Problems)
+             TAB 5: EMAILS (Automated HN-One Notification Dispatch Ledger)
+             =============================================================== -->
+        <section id="tab-emails" class="tab-panel">
+            <div class="page-head">
+                <div>
+                    <h1 class="page-title">Automated Email Notifications</h1>
+                    <p class="page-subtitle">Real-time automated tracking email updates sent to <strong class="mono" style="color:var(--sky);">kanha123raya@gmail.com</strong>. Executive HN-One branded template with dynamic flight schedules, milestones, and delivery alerts.</p>
+                </div>
+                <div class="row-gap">
+                    <button class="btn btn-secondary btn-sm" onclick="loadEmailLogs()">Refresh Log</button>
+                    <button class="btn btn-primary btn-sm" onclick="triggerTestEmail()">⚡ Send Test Email</button>
+                    <button class="btn btn-secondary btn-sm" onclick="openEmailConfigModal()">⚙️ Email Settings</button>
+                </div>
+            </div>
+
+            <!-- Top Metric KPI Cards -->
+            <div class="kpi-grid" id="emailKpiGrid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Emails Dispatched</div>
+                    <div class="kpi-value" id="emailKpiTotal" style="color:var(--accent-hover);">0</div>
+                    <div class="kpi-sub">All notification events</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Delivery Breakdown</div>
+                    <div class="kpi-value" id="emailKpiStatusCounts" style="color:var(--emerald); font-size:16px;">0 Live · 0 Queued</div>
+                    <div class="kpi-sub">100% Zero-fail dispatch ledger</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Active Recipient</div>
+                    <div class="kpi-value mono" id="emailKpiRecipient" style="font-size:13px; color:var(--sky);">kanha123raya@gmail.com</div>
+                    <div class="kpi-sub">HN-One Operations Desk</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Active Triggers</div>
+                    <div class="kpi-value" style="color:var(--emerald);">4 Active</div>
+                    <div class="kpi-sub">Status · Flights · Delivery · Claims</div>
+                </div>
+            </div>
+
+            <!-- Email Records Table Card -->
+            <div class="card">
+                <div class="card-header" style="flex-wrap:wrap; gap:12px; justify-content:space-between;">
+                    <div>
+                        <div class="card-title">Automated Email Notification Records</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">Single-threaded AWB notification conversations and complete audit history.</div>
+                    </div>
+                    <div class="row-gap" style="gap:8px; flex-wrap:wrap;">
+                        <div class="segmented" style="height:32px;">
+                            <button id="btnEmailViewThreads" class="seg-btn active" onclick="switchEmailTableView('threads')">🧵 Group by AWB Thread</button>
+                            <button id="btnEmailViewFlat" class="seg-btn" onclick="switchEmailTableView('flat')">📋 All Logs</button>
+                        </div>
+                        <input id="emailSearchInput" class="input" type="text" placeholder="Search AWB, Subject, Recipient..." style="width:210px; height:32px; font-size:12px;" oninput="debounceEmailSearch()" />
+                        <select id="emailStatusFilter" class="select" style="height:32px; font-size:12px;" onchange="loadEmailLogs()">
+                            <option value="ALL">All Statuses</option>
+                            <option value="SENT">SENT (Live)</option>
+                            <option value="SIMULATED">SIMULATED (Queued)</option>
+                            <option value="FAILED">FAILED</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead id="emailLogsThead">
+                            <tr>
+                                <th>AWB NUMBER</th>
+                                <th>CARRIER</th>
+                                <th>RECIPIENT</th>
+                                <th>THREAD CONVERSATION</th>
+                                <th>LATEST UPDATE / MILESTONE</th>
+                                <th>STATUS</th>
+                                <th>LAST SENT</th>
+                                <th style="text-align:right;">ACTIONS</th>
+                            </tr>
+                        </thead>
+                        <tbody id="emailLogsTbody">
+                            <tr><td colspan="8" style="text-align:center; padding:28px; color:var(--text-muted);">Loading email dispatch records...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="card-footer" style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-top:1px solid var(--border-subtle); font-size:12.5px; color:var(--text-secondary);">
+                    <div id="emailPaginationInfo">Showing 0 of 0 emails</div>
+                    <div class="row-gap" style="gap:6px;">
+                        <button id="emailPrevPageBtn" class="btn btn-secondary btn-sm" onclick="changeEmailPage(-1)" disabled>&larr; Prev</button>
+                        <button id="emailNextPageBtn" class="btn btn-secondary btn-sm" onclick="changeEmailPage(1)" disabled>Next &rarr;</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===============================================================
+             TAB 6: PROBLEM (Live Runtime + Architectural Problems)
              =============================================================== -->
         <section id="tab-problem" class="tab-panel">
             <div class="page-head">
@@ -2075,6 +2172,8 @@
                 <button class="footer-link" onclick="switchMainTab('manual')">Manual Track</button>
                 <button class="footer-link" onclick="switchMainTab('masterdata')">Masterdata</button>
                 <button class="footer-link" onclick="switchMainTab('autotrack')">Auto Track</button>
+                <button class="footer-link" onclick="switchMainTab('acmes')">Acmes</button>
+                <button class="footer-link" onclick="switchMainTab('emails')">Emails</button>
                 <button class="footer-link" onclick="switchMainTab('problem')">System Problems</button>
                 <button class="footer-link" onclick="openSettingsModal()">Settings</button>
                 <a class="footer-link" href="/docs" target="_blank">API Docs</a>
@@ -2265,7 +2364,14 @@
                 </div>
 
                 <div id="profileTab-alerts" class="stack" style="gap:10px;">
-                    <div style="font-size:12.5px; color:var(--text-secondary);">All active Cargo Loss / Discrepancy and 24h+ Delay alerts remain tracked here until the shipment is <strong>DELIVERED</strong>.</div>
+                    <div class="row-gap" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                        <div style="font-size:12.5px; color:var(--text-secondary);">All active Cargo Loss / Discrepancy and 24h+ Delay alerts remain tracked here until the shipment is <strong>DELIVERED</strong>.</div>
+                        <div class="segmented" id="profileAlertFilterBar">
+                            <button class="seg-btn active" onclick="setProfileAlertFilter('ALL', this)">All <span id="alertFilterCountAll" class="badge badge-neutral" style="margin-left:4px;">0</span></button>
+                            <button class="seg-btn" onclick="setProfileAlertFilter('CLAIM', this)">Claim <span id="alertFilterCountClaim" class="badge badge-rose" style="margin-left:4px;">0</span></button>
+                            <button class="seg-btn" onclick="setProfileAlertFilter('DELAY', this)">Delay <span id="alertFilterCountDelay" class="badge badge-amber" style="margin-left:4px;">0</span></button>
+                        </div>
+                    </div>
                     <div id="profileAlertsList" class="stack" style="gap:8px; max-height:390px; overflow-y:auto;"></div>
                 </div>
 
@@ -2341,6 +2447,142 @@
         </div>
     </div>
 
+    <!-- ===================================================================
+         MODAL: EMAIL PREVIEW (Rendered HTML & Plain Text)
+         =================================================================== -->
+    <div id="emailPreviewModal" class="modal-backdrop" onclick="if(event.target===this) closeModalById('emailPreviewModal')">
+        <div class="modal-dialog wide" style="max-width:760px;">
+            <div class="modal-head">
+                <div style="flex:1; overflow:hidden;">
+                    <div class="card-title" id="previewModalSubject" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Email Notification Preview</div>
+                    <div style="font-size:12px; color:var(--text-secondary);" id="previewModalSubtext">Automated Tracking Update</div>
+                </div>
+                <div class="row-gap" style="flex-shrink:0;">
+                    <button class="btn btn-secondary btn-sm" onclick="copyEmailBody()">Copy Body</button>
+                    <button class="btn btn-secondary btn-sm" onclick="resendCurrentModalEmail()">Resend</button>
+                    <button class="btn btn-secondary btn-sm" onclick="closeModalById('emailPreviewModal')">Close</button>
+                </div>
+            </div>
+
+            <!-- Email Meta Header Bar -->
+            <div style="padding:12px 18px; background:var(--bg-elevated); border-bottom:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:4px; font-size:12.5px;">
+                <div class="row-gap" style="justify-content:space-between;">
+                    <div><strong style="color:var(--text-muted);">From:</strong> <span id="previewFrom">HN-One Freight &lt;info@hnonefreight.com&gt;</span></div>
+                    <div><strong style="color:var(--text-muted);">Date:</strong> <span id="previewDate" class="mono">--</span></div>
+                </div>
+                <div class="row-gap" style="justify-content:space-between;">
+                    <div><strong style="color:var(--text-muted);">To:</strong> <span id="previewTo" class="mono" style="color:var(--sky); font-weight:700;">kanha123raya@gmail.com</span></div>
+                    <div><span id="previewStatusBadge" class="badge badge-emerald">SENT</span></div>
+                </div>
+            </div>
+
+            <!-- Single-Thread Timeline Step Bar -->
+            <div id="previewThreadBar" style="padding:10px 18px; background:var(--bg-base); border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div class="row-gap" style="gap:6px; flex-wrap:wrap;" id="previewThreadStepsList"></div>
+                <div class="segmented" id="threadStreamToggle">
+                    <button id="btnThreadSingleView" class="seg-btn active" onclick="switchThreadDisplayMode('single')">Selected Update</button>
+                    <button id="btnThreadStreamView" class="seg-btn" onclick="switchThreadDisplayMode('stream')">All Updates Stream</button>
+                </div>
+            </div>
+
+            <div class="modal-body stack" style="padding:16px;">
+                <!-- Segmented Switcher for HTML vs Plain Text -->
+                <div class="row-gap" style="justify-content:flex-end; margin-bottom:8px;">
+                    <div class="segmented">
+                        <button id="btnViewHtml" class="seg-btn active" onclick="switchEmailBodyMode('html')">Rendered View</button>
+                        <button id="btnViewText" class="seg-btn" onclick="switchEmailBodyMode('text')">Plain Text</button>
+                    </div>
+                </div>
+
+                <div id="emailHtmlContainer" style="border:1px solid var(--border-subtle); border-radius:var(--radius-sm); overflow:auto; max-height:550px; background:#f1f5f9; padding:12px;"></div>
+                <pre id="emailTextContainer" class="hidden mono" style="margin:0; max-height:550px; overflow:auto; background:var(--bg-base); padding:16px; border-radius:var(--radius-sm); font-size:12.5px; color:var(--text-primary); border:1px solid var(--border-subtle); white-space:pre-wrap;"></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================
+         MODAL: EMAIL NOTIFICATION SETTINGS & SMTP CONFIG
+         =================================================================== -->
+    <div id="emailConfigModal" class="modal-backdrop" onclick="if(event.target===this) closeModalById('emailConfigModal')">
+        <div class="modal-dialog wide" style="max-width:680px;">
+            <div class="modal-head">
+                <div>
+                    <div class="card-title">Automated Email Notification Settings</div>
+                    <div style="font-size:12px; color:var(--text-secondary);">Configure recipient address, sender details, live SMTP, and trigger rules.</div>
+                </div>
+                <button class="btn btn-secondary btn-sm" onclick="closeModalById('emailConfigModal')">Close</button>
+            </div>
+
+            <div class="modal-body stack" style="gap:16px;">
+                <!-- Recipient & Sender Card -->
+                <div class="card" style="background:var(--bg-elevated); margin-bottom:0;">
+                    <div class="card-title" style="margin-bottom:12px; font-size:13px;">1. Recipient & Executive Signature</div>
+                    <div class="row-gap" style="flex-wrap:wrap; gap:12px;">
+                        <div style="flex:1; min-width:240px;">
+                            <label class="kpi-label" style="display:block; margin-bottom:6px;">Target Recipient Email</label>
+                            <input id="cfgEmailRecipient" class="input mono" type="email" placeholder="kanha123raya@gmail.com" />
+                            <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Receives automatic email for every AWB status, milestone, and flight schedule update.</div>
+                        </div>
+                        <div style="flex:1; min-width:200px;">
+                            <label class="kpi-label" style="display:block; margin-bottom:6px;">Sender Executive Name</label>
+                            <input id="cfgEmailSenderName" class="input" type="text" placeholder="kanhiya lal" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live SMTP Configuration (Optional) -->
+                <div class="card" style="background:var(--bg-elevated); margin-bottom:0;">
+                    <div class="card-title" style="margin-bottom:8px; font-size:13px; display:flex; justify-content:space-between; align-items:center;">
+                        <span>2. Live SMTP Credentials (Optional)</span>
+                        <span class="badge badge-sky">Zero-Config: Simulates to Ledger if blank</span>
+                    </div>
+                    <div style="font-size:12px; color:var(--text-secondary); margin-bottom:12px;">
+                        Enter your SMTP server to send live emails directly to inbox. If left blank, all emails are safely queued and simulated with 100% full payload and preview in the ledger.
+                    </div>
+                    <div class="row-gap" style="flex-wrap:wrap; gap:12px; margin-bottom:12px;">
+                        <div style="flex:2; min-width:200px;">
+                            <label class="kpi-label" style="display:block; margin-bottom:6px;">SMTP Host</label>
+                            <input id="cfgEmailSmtpHost" class="input mono" type="text" placeholder="smtp.gmail.com or smtp.office365.com" />
+                        </div>
+                        <div style="flex:1; min-width:90px;">
+                            <label class="kpi-label" style="display:block; margin-bottom:6px;">Port</label>
+                            <input id="cfgEmailSmtpPort" class="input mono" type="number" placeholder="587" />
+                        </div>
+                    </div>
+                    <div class="row-gap" style="flex-wrap:wrap; gap:12px; margin-bottom:12px;">
+                        <div style="flex:1; min-width:200px;">
+                            <label class="kpi-label" style="display:block; margin-bottom:6px;">SMTP Username / Email</label>
+                            <input id="cfgEmailSmtpUser" class="input mono" type="text" placeholder="user@gmail.com" />
+                        </div>
+                        <div style="flex:1; min-width:200px;">
+                            <label class="kpi-label" style="display:block; margin-bottom:6px;">SMTP Password / App Password</label>
+                            <input id="cfgEmailSmtpPass" class="input mono" type="password" placeholder="Leave blank to keep current" />
+                        </div>
+                    </div>
+                    <label class="row-gap" style="font-size:12.5px; cursor:pointer;">
+                        <input id="cfgEmailUseTls" type="checkbox" checked /> Use TLS / STARTTLS encryption (Recommended on Port 587)
+                    </label>
+                </div>
+
+                <!-- Notification Triggers -->
+                <div class="card" style="background:var(--bg-elevated); margin-bottom:0;">
+                    <div class="card-title" style="margin-bottom:12px; font-size:13px;">3. Automatic Notification Triggers</div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:12.5px;">
+                        <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerStatus" type="checkbox" checked /> Trigger on Status Changes (Arrival, In-Transit)</label>
+                        <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerFlights" type="checkbox" checked /> Trigger on Flight Schedule Updates</label>
+                        <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerDelivery" type="checkbox" checked /> Trigger on Delivery Confirmation</label>
+                        <label class="row-gap" style="cursor:pointer;"><input id="cfgTriggerClaim" type="checkbox" checked /> Trigger on Cargo Discrepancy Alerts</label>
+                    </div>
+                </div>
+
+                <div class="row-gap" style="justify-content:flex-end; gap:8px; margin-top:8px;">
+                    <button class="btn btn-secondary" onclick="closeModalById('emailConfigModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveEmailConfig()">Save Settings</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="toastWrap" class="toast-wrap"></div>
 
     <script>
@@ -2411,6 +2653,7 @@
             }
             if (tabName === 'problem') loadSystemProblems();
             if (tabName === 'acmes') initAcmesTab();
+            if (tabName === 'emails') loadEmailLogs();
         }
 
         function showToast(msg) {
@@ -4074,6 +4317,17 @@
            ===================================================================== */
         let activeAlertsCache = [];
         let persistentAlertsCache = [];
+        let profileAlertFilter = 'ALL';
+
+        function setProfileAlertFilter(filter, btn) {
+            profileAlertFilter = filter || 'ALL';
+            const bar = document.getElementById('profileAlertFilterBar');
+            if (bar) {
+                bar.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+            }
+            if (btn) btn.classList.add('active');
+            renderProfileAlerts();
+        }
 
         async function loadActiveAlerts() {
             try {
@@ -4099,12 +4353,32 @@
         function renderProfileAlerts() {
             const listEl = document.getElementById('profileAlertsList');
             if (!listEl) return;
-            if (!persistentAlertsCache.length) {
-                listEl.innerHTML = `<div class="empty-state" style="padding:28px;">No active non-delivered alerts. All shipments are clear.</div>`;
+
+            const isClaimAlert = a => (a.severity === 'CRITICAL' || a.alert_type === 'CARGO_DISCREPANCY');
+            const claimCount = persistentAlertsCache.filter(isClaimAlert).length;
+            const delayCount = persistentAlertsCache.length - claimCount;
+            const elAll = document.getElementById('alertFilterCountAll');
+            const elClaim = document.getElementById('alertFilterCountClaim');
+            const elDelay = document.getElementById('alertFilterCountDelay');
+            if (elAll) elAll.textContent = persistentAlertsCache.length;
+            if (elClaim) elClaim.textContent = claimCount;
+            if (elDelay) elDelay.textContent = delayCount;
+
+            const filtered = persistentAlertsCache.filter(a => {
+                if (profileAlertFilter === 'CLAIM') return isClaimAlert(a);
+                if (profileAlertFilter === 'DELAY') return !isClaimAlert(a);
+                return true;
+            });
+
+            if (!filtered.length) {
+                const emptyMsg = persistentAlertsCache.length
+                    ? `No ${profileAlertFilter === 'CLAIM' ? 'Claim' : 'Delay'} alerts active right now.`
+                    : 'No active non-delivered alerts. All shipments are clear.';
+                listEl.innerHTML = `<div class="empty-state" style="padding:28px;">${emptyMsg}</div>`;
                 return;
             }
-            listEl.innerHTML = persistentAlertsCache.map(a => {
-                const isCrit = a.severity === 'CRITICAL' || a.alert_type === 'CARGO_DISCREPANCY';
+            listEl.innerHTML = filtered.map(a => {
+                const isCrit = isClaimAlert(a);
                 const badge = isCrit
                     ? '<span class="badge badge-rose">CLAIM · CARGO LOSS</span>'
                     : '<span class="badge badge-amber">DELAYED 24H+</span>';
@@ -4527,6 +4801,563 @@
         }
 
         /* =====================================================================
+           AUTOMATED EMAIL NOTIFICATION SYSTEM (HN-ONE BRANDED AUDIT LEDGER)
+           ===================================================================== */
+        const emailLogsState = {
+            viewMode: 'threads', // 'threads' | 'flat'
+            threads: [],
+            records: [],
+            total: 0,
+            page: 0,
+            limit: 25,
+            search: '',
+            status: 'ALL',
+            currentThreadData: null,
+            currentSelectedMsgIndex: 0,
+            threadDisplayMode: 'single', // 'single' | 'stream'
+            currentModalEmailId: null,
+            currentModalEmailData: null,
+            debounceTimer: null
+        };
+
+        function badgeForEmailType(type) {
+            const t = (type || '').toUpperCase();
+            if (t.includes('FLIGHT')) return 'badge-sky';
+            if (t.includes('DELIVER')) return 'badge-emerald';
+            if (t.includes('CLAIM') || t.includes('LOSS')) return 'badge-rose';
+            if (t.includes('STATUS')) return 'badge-amber';
+            return 'badge-neutral';
+        }
+
+        function switchEmailTableView(mode) {
+            emailLogsState.viewMode = mode;
+            document.getElementById('btnEmailViewThreads')?.classList.toggle('active', mode === 'threads');
+            document.getElementById('btnEmailViewFlat')?.classList.toggle('active', mode === 'flat');
+            emailLogsState.page = 0;
+            loadEmailLogs();
+        }
+
+        async function loadEmailLogs(page = null) {
+            if (page !== null) emailLogsState.page = page;
+            const searchInput = document.getElementById('emailSearchInput');
+            const statusFilter = document.getElementById('emailStatusFilter');
+            
+            if (searchInput) emailLogsState.search = searchInput.value.trim();
+            if (statusFilter) emailLogsState.status = statusFilter.value;
+
+            const offset = emailLogsState.page * emailLogsState.limit;
+            const tbody = document.getElementById('emailLogsTbody');
+            const thead = document.getElementById('emailLogsThead');
+
+            try {
+                const params = new URLSearchParams({
+                    limit: emailLogsState.limit,
+                    offset: offset,
+                    status: emailLogsState.status
+                });
+                if (emailLogsState.search) params.append('search', emailLogsState.search);
+
+                if (emailLogsState.viewMode === 'threads') {
+                    // 1. Threaded View: Group by AWB Thread
+                    if (thead) {
+                        thead.innerHTML = `
+                            <tr>
+                                <th>AWB NUMBER</th>
+                                <th>CARRIER</th>
+                                <th>RECIPIENT</th>
+                                <th>THREAD CONVERSATION</th>
+                                <th>LATEST UPDATE / MILESTONE</th>
+                                <th>STATUS</th>
+                                <th>LAST SENT</th>
+                                <th style="text-align:right;">ACTIONS</th>
+                            </tr>
+                        `;
+                    }
+
+                    const res = await fetch(`/api/v1/emails/threads?${params.toString()}`);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+
+                    emailLogsState.total = data.total_threads || 0;
+                    emailLogsState.threads = data.threads || [];
+
+                    // Update KPIs
+                    const kpiTotal = document.getElementById('emailKpiTotal');
+                    const kpiBreakdown = document.getElementById('emailKpiStatusCounts');
+                    const navBadge = document.getElementById('navEmailBadge');
+
+                    if (kpiTotal) kpiTotal.textContent = `${emailLogsState.total} Active`;
+                    if (kpiBreakdown) {
+                        const totalEmails = data.stats?.total_emails || 0;
+                        const live = data.stats?.sent_count || 0;
+                        const queued = data.stats?.simulated_count || 0;
+                        kpiBreakdown.textContent = `${totalEmails} Updates · ${live} Live / ${queued} Queued`;
+                    }
+                    if (navBadge) navBadge.textContent = `${emailLogsState.total} Th`;
+
+                    if (!tbody) return;
+                    tbody.innerHTML = '';
+
+                    if (emailLogsState.threads.length === 0) {
+                        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted); font-size:13px;">No AWB notification threads found matching search.</td></tr>`;
+                    } else {
+                        emailLogsState.threads.forEach(t => {
+                            const tr = document.createElement('tr');
+                            const statusClass = t.latest_status === 'SENT' ? 'badge-emerald' : t.latest_status === 'SIMULATED' ? 'badge-sky' : 'badge-rose';
+                            
+                            // Build mini milestone pills
+                            const pills = (t.updates_timeline || []).slice(-3).map(u => 
+                                `<span class="badge ${badgeForEmailType(u.type)}" style="font-size:10px; padding:1px 5px;">#${u.seq || ''} ${escHtml(u.type || '')}</span>`
+                            ).join(' <span style="color:var(--text-muted); font-size:10px;">&rarr;</span> ');
+
+                            tr.innerHTML = `
+                                <td>
+                                    <a href="javascript:void(0)" onclick="openThreadPreview('${t.awb_clean || t.thread_id}')" style="color:var(--accent-hover); font-weight:800; font-family:var(--font-mono); font-size:13px; text-decoration:none;">
+                                        ${escHtml(t.awb_no || '')}
+                                    </a>
+                                </td>
+                                <td><span class="badge badge-neutral" style="font-size:11px;">${escHtml(t.carrier_name || 'Carrier')}</span></td>
+                                <td><span class="mono" style="color:var(--sky); font-size:12px; font-weight:600;">${escHtml(t.recipient || '')}</span></td>
+                                <td>
+                                    <div class="row-gap" style="gap:6px; align-items:center; margin-bottom:4px;">
+                                        <span class="badge badge-sky" style="font-weight:700; font-size:11px;">🧵 ${t.update_count} Updates in Thread</span>
+                                    </div>
+                                    <div style="font-size:11px;">${pills}</div>
+                                </td>
+                                <td style="max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                                    <div style="font-weight:600; color:var(--text-primary); font-size:12.5px; overflow:hidden; text-overflow:ellipsis;">
+                                        ${escHtml(t.latest_change_summary || t.latest_subject || '')}
+                                    </div>
+                                    <div style="font-size:11px; color:var(--text-muted);">${escHtml(t.latest_update_type || '')}</div>
+                                </td>
+                                <td><span class="badge ${statusClass}" style="font-size:11px;">${escHtml(t.latest_status || 'SIMULATED')}</span></td>
+                                <td class="mono" style="font-size:12px; white-space:nowrap; color:var(--text-secondary);">${escHtml(t.latest_sent_at || '')}</td>
+                                <td style="text-align:right; white-space:nowrap;">
+                                    <button class="btn btn-primary btn-sm" style="padding:3px 10px; font-size:11.5px;" onclick="openThreadPreview('${t.awb_clean || t.thread_id}')">🧵 View Thread (${t.update_count})</button>
+                                    <button class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:11.5px; margin-left:4px;" onclick="resendEmail(${t.latest_id})">Resend</button>
+                                </td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                    }
+
+                    const start = emailLogsState.total === 0 ? 0 : offset + 1;
+                    const end = Math.min(offset + emailLogsState.limit, emailLogsState.total);
+                    const infoEl = document.getElementById('emailPaginationInfo');
+                    if (infoEl) infoEl.textContent = `Showing ${start}–${end} of ${emailLogsState.total} AWB Threads`;
+
+                    const prevBtn = document.getElementById('emailPrevPageBtn');
+                    const nextBtn = document.getElementById('emailNextPageBtn');
+                    if (prevBtn) prevBtn.disabled = emailLogsState.page <= 0;
+                    if (nextBtn) nextBtn.disabled = end >= emailLogsState.total;
+
+                } else {
+                    // 2. Flat Chronological Log View
+                    if (thead) {
+                        thead.innerHTML = `
+                            <tr>
+                                <th>DATE & TIME</th>
+                                <th>AWB NUMBER</th>
+                                <th>CARRIER</th>
+                                <th>RECIPIENT</th>
+                                <th>UPDATE EVENT</th>
+                                <th>SUBJECT LINE</th>
+                                <th>STATUS</th>
+                                <th style="text-align:right;">ACTIONS</th>
+                            </tr>
+                        `;
+                    }
+
+                    const res = await fetch(`/api/v1/emails?${params.toString()}`);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+
+                    emailLogsState.total = data.total || 0;
+                    emailLogsState.records = data.records || [];
+
+                    const kpiTotal = document.getElementById('emailKpiTotal');
+                    const kpiBreakdown = document.getElementById('emailKpiStatusCounts');
+                    const navBadge = document.getElementById('navEmailBadge');
+
+                    if (kpiTotal) kpiTotal.textContent = `${emailLogsState.total} Emails`;
+                    if (kpiBreakdown) {
+                        const sent = data.stats?.sent_count || 0;
+                        const sim = data.stats?.simulated_count || 0;
+                        kpiBreakdown.textContent = `${sent} Live · ${sim} Queued`;
+                    }
+                    if (navBadge) navBadge.textContent = `${emailLogsState.total}`;
+
+                    if (!tbody) return;
+                    tbody.innerHTML = '';
+
+                    if (emailLogsState.records.length === 0) {
+                        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted); font-size:13px;">No automated email notifications found matching your search.</td></tr>`;
+                    } else {
+                        emailLogsState.records.forEach(rec => {
+                            const tr = document.createElement('tr');
+                            const statusClass = rec.status === 'SENT' ? 'badge-emerald' : rec.status === 'SIMULATED' ? 'badge-sky' : 'badge-rose';
+                            const typeClass = badgeForEmailType(rec.update_type);
+
+                            tr.innerHTML = `
+                                <td class="mono" style="font-size:12px; white-space:nowrap; color:var(--text-secondary);">${escHtml(rec.sent_at || '')}</td>
+                                <td>
+                                    <a href="javascript:void(0)" onclick="openThreadPreview('${rec.awb_clean || rec.thread_id}', ${rec.id})" style="color:var(--accent-hover); font-weight:700; text-decoration:none; font-family:var(--font-mono); font-size:12.5px;">${escHtml(rec.awb_no || '')}</a>
+                                    <span class="badge badge-neutral" style="font-size:10px; margin-left:4px;">#${rec.thread_seq || 1}</span>
+                                </td>
+                                <td><span class="badge badge-neutral" style="font-size:11px;">${escHtml(rec.carrier_name || 'Direct')}</span></td>
+                                <td><span class="mono" style="color:var(--sky); font-size:12px; font-weight:600;">${escHtml(rec.recipient || '')}</span></td>
+                                <td><span class="badge ${typeClass}" style="font-size:11px;">${escHtml(rec.update_type || 'UPDATE')}</span></td>
+                                <td style="max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escHtml(rec.subject || '')}">
+                                    <div style="font-weight:600; color:var(--text-primary); font-size:12.5px; overflow:hidden; text-overflow:ellipsis;">${escHtml(rec.subject || '')}</div>
+                                    <div style="font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis;">${escHtml(rec.change_summary || '')}</div>
+                                </td>
+                                <td><span class="badge ${statusClass}" style="font-size:11px;">${escHtml(rec.status || 'SIMULATED')}</span></td>
+                                <td style="text-align:right; white-space:nowrap;">
+                                    <button class="btn btn-secondary btn-sm" style="padding:3px 10px; font-size:11.5px;" onclick="openThreadPreview('${rec.awb_clean || rec.thread_id}', ${rec.id})">Preview Thread</button>
+                                    <button class="btn btn-secondary btn-sm" style="padding:3px 10px; font-size:11.5px; margin-left:4px;" onclick="resendEmail(${rec.id})">Resend</button>
+                                </td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                    }
+
+                    const start = emailLogsState.total === 0 ? 0 : offset + 1;
+                    const end = Math.min(offset + emailLogsState.limit, emailLogsState.total);
+                    const infoEl = document.getElementById('emailPaginationInfo');
+                    if (infoEl) infoEl.textContent = `Showing ${start}–${end} of ${emailLogsState.total} emails`;
+
+                    const prevBtn = document.getElementById('emailPrevPageBtn');
+                    const nextBtn = document.getElementById('emailNextPageBtn');
+                    if (prevBtn) prevBtn.disabled = emailLogsState.page <= 0;
+                    if (nextBtn) nextBtn.disabled = end >= emailLogsState.total;
+                }
+
+            } catch (err) {
+                console.error("loadEmailLogs error:", err);
+                if (tbody) {
+                    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:28px; color:var(--rose);">Failed to load email notifications: ${escHtml(err.message)}</td></tr>`;
+                }
+            }
+        }
+
+        function debounceEmailSearch() {
+            clearTimeout(emailLogsState.debounceTimer);
+            emailLogsState.debounceTimer = setTimeout(() => {
+                loadEmailLogs(0);
+            }, 300);
+        }
+
+        function changeEmailPage(dir) {
+            const next = emailLogsState.page + dir;
+            if (next >= 0 && next * emailLogsState.limit < emailLogsState.total) {
+                loadEmailLogs(next);
+            }
+        }
+
+        async function openThreadPreview(identifier, targetEmailId = null) {
+            try {
+                const res = await fetch(`/api/v1/emails/threads/${encodeURIComponent(identifier)}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const thread = await res.json();
+
+                emailLogsState.currentThreadData = thread;
+                emailLogsState.threadDisplayMode = 'single';
+
+                let targetIdx = thread.messages.length - 1;
+                if (targetEmailId) {
+                    const found = thread.messages.findIndex(m => m.id === targetEmailId);
+                    if (found !== -1) targetIdx = found;
+                }
+                emailLogsState.currentSelectedMsgIndex = targetIdx;
+
+                renderThreadModal(targetIdx);
+                document.getElementById('emailPreviewModal').classList.add('open');
+            } catch (err) {
+                console.error("openThreadPreview error:", err);
+                // Fallback to single email if thread endpoint fails
+                if (targetEmailId) openEmailPreview(targetEmailId);
+            }
+        }
+
+        function renderThreadModal(idx) {
+            const thread = emailLogsState.currentThreadData;
+            if (!thread || !thread.messages || thread.messages.length === 0) return;
+
+            const msg = thread.messages[idx];
+            emailLogsState.currentModalEmailId = msg.id;
+            emailLogsState.currentModalEmailData = msg;
+
+            document.getElementById('previewModalSubject').textContent = msg.subject || `AWB ${thread.awb_no} Update #${msg.thread_seq}`;
+            document.getElementById('previewModalSubtext').textContent = `Single-Thread Conversation: AWB ${thread.awb_no} · ${thread.carrier_name} · Total ${thread.total_updates} updates in this thread`;
+            document.getElementById('previewFrom').textContent = 'HN-One Freight <info@hnonefreight.com>';
+            document.getElementById('previewDate').textContent = msg.sent_at || '--';
+            document.getElementById('previewTo').textContent = msg.recipient || 'kanha123raya@gmail.com';
+
+            const badge = document.getElementById('previewStatusBadge');
+            if (badge) {
+                badge.className = `badge ${msg.status === 'SENT' ? 'badge-emerald' : msg.status === 'SIMULATED' ? 'badge-sky' : 'badge-rose'}`;
+                badge.textContent = `${msg.status} (Update #${msg.thread_seq} of ${thread.total_updates})`;
+            }
+
+            // Render Thread Navigation Step Pills
+            const stepWrap = document.getElementById('previewThreadStepsList');
+            if (stepWrap) {
+                stepWrap.innerHTML = '';
+                thread.messages.forEach((m, i) => {
+                    const btn = document.createElement('button');
+                    const isActive = (i === idx && emailLogsState.threadDisplayMode === 'single');
+                    btn.className = `btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`;
+                    btn.style.padding = '2px 8px';
+                    btn.style.fontSize = '11.5px';
+                    btn.innerHTML = `Update #${m.thread_seq || (i+1)} <span style="opacity:0.8; font-size:10px;">(${m.update_type})</span>`;
+                    btn.onclick = () => {
+                        emailLogsState.currentSelectedMsgIndex = i;
+                        emailLogsState.threadDisplayMode = 'single';
+                        document.getElementById('btnThreadSingleView')?.classList.add('active');
+                        document.getElementById('btnThreadStreamView')?.classList.remove('active');
+                        renderThreadModal(i);
+                    };
+                    stepWrap.appendChild(btn);
+                });
+            }
+
+            const htmlWrap = document.getElementById('emailHtmlContainer');
+            const textWrap = document.getElementById('emailTextContainer');
+
+            if (emailLogsState.threadDisplayMode === 'stream') {
+                // Stream mode: Render every email sequentially in chronological thread order
+                let streamHtml = `
+                    <div style="background:#0a2540; color:#ffffff; padding:14px 20px; border-radius:8px 8px 0 0; margin-bottom:16px;">
+                        <div style="font-weight:800; font-size:16px;">📜 Complete Single-Thread Conversation Stream</div>
+                        <div style="font-size:12.5px; color:#93c5fd; margin-top:2px;">AWB ${thread.awb_no} &bull; ${thread.total_updates} chronological updates grouped into one thread for kanha123raya@gmail.com</div>
+                    </div>
+                `;
+                let streamText = `============================================================\nCOMPLETE SINGLE-THREAD CONVERSATION (AWB ${thread.awb_no})\nTotal Updates: ${thread.total_updates} | Carrier: ${thread.carrier_name}\n============================================================\n\n`;
+
+                thread.messages.forEach((m, i) => {
+                    let cleanedHtml = (m.body_html || '').replace(/src=["']cid:hnone_banner["']/g, 'src="/static/images/hnone_banner.jpg"');
+                    streamHtml += `
+                        <div style="margin-bottom:20px; border:2px solid #cbd5e1; border-radius:10px; overflow:hidden; background:#ffffff;">
+                            <div style="background:#f1f5f9; padding:8px 14px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+                                <div><strong style="color:#0f172a;">Update #${m.thread_seq}</strong> &bull; <span style="color:#64748b; font-size:11.5px;">${m.sent_at}</span> &bull; <span style="color:#0284c7; font-weight:600;">${escHtml(m.update_type)}</span></div>
+                                <span class="badge ${m.status === 'SENT' ? 'badge-emerald' : 'badge-sky'}">${m.status}</span>
+                            </div>
+                            <div style="padding:12px;">${cleanedHtml}</div>
+                        </div>
+                    `;
+                    streamText += `--- UPDATE #${m.thread_seq} [${m.sent_at}] ---\nSubject: ${m.subject}\n\n${m.body_text}\n\n`;
+                });
+
+                if (htmlWrap) htmlWrap.innerHTML = streamHtml;
+                if (textWrap) textWrap.textContent = streamText;
+
+            } else {
+                // Single update mode
+                let htmlContent = msg.body_html || `<pre style="white-space:pre-wrap;">${escHtml(msg.body_text || '')}</pre>`;
+                htmlContent = htmlContent.replace(/src=["']cid:hnone_banner["']/g, 'src="/static/images/hnone_banner.jpg"');
+                if (htmlWrap) htmlWrap.innerHTML = htmlContent;
+                if (textWrap) textWrap.textContent = msg.body_text || '';
+            }
+
+            switchEmailBodyMode('html');
+        }
+
+        function switchThreadDisplayMode(mode) {
+            emailLogsState.threadDisplayMode = mode;
+            document.getElementById('btnThreadSingleView')?.classList.toggle('active', mode === 'single');
+            document.getElementById('btnThreadStreamView')?.classList.toggle('active', mode === 'stream');
+            renderThreadModal(emailLogsState.currentSelectedMsgIndex);
+        }
+
+        async function openEmailPreview(id) {
+            try {
+                const res = await fetch(`/api/v1/emails/${id}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                if (data.awb_clean || data.thread_id) {
+                    openThreadPreview(data.awb_clean || data.thread_id, id);
+                    return;
+                }
+
+                emailLogsState.currentModalEmailId = id;
+                emailLogsState.currentModalEmailData = data;
+
+                document.getElementById('previewModalSubject').textContent = data.subject || 'Email Preview';
+                document.getElementById('previewModalSubtext').textContent = `${data.carrier_name || 'Carrier'} · AWB ${data.awb_no} · Event: ${data.update_type}`;
+                document.getElementById('previewFrom').textContent = 'HN-One Freight <info@hnonefreight.com>';
+                document.getElementById('previewDate').textContent = data.sent_at || '--';
+                document.getElementById('previewTo').textContent = data.recipient || 'kanha123raya@gmail.com';
+
+                const badge = document.getElementById('previewStatusBadge');
+                if (badge) {
+                    badge.className = `badge ${data.status === 'SENT' ? 'badge-emerald' : data.status === 'SIMULATED' ? 'badge-sky' : 'badge-rose'}`;
+                    badge.textContent = data.status || 'SIMULATED';
+                }
+
+                const htmlWrap = document.getElementById('emailHtmlContainer');
+                const textWrap = document.getElementById('emailTextContainer');
+
+                let htmlContent = data.body_html || `<pre style="white-space:pre-wrap;">${escHtml(data.body_text || '')}</pre>`;
+                htmlContent = htmlContent.replace(/src=["']cid:hnone_banner["']/g, 'src="/static/images/hnone_banner.jpg"');
+                if (htmlWrap) htmlWrap.innerHTML = htmlContent;
+                if (textWrap) textWrap.textContent = data.body_text || '';
+
+                switchEmailBodyMode('html');
+                document.getElementById('emailPreviewModal').classList.add('open');
+            } catch (err) {
+                console.error("openEmailPreview error:", err);
+                showToast(`Failed to open email preview: ${err.message}`);
+            }
+        }
+
+        function switchEmailBodyMode(mode) {
+            const btnHtml = document.getElementById('btnViewHtml');
+            const btnText = document.getElementById('btnViewText');
+            const htmlWrap = document.getElementById('emailHtmlContainer');
+            const textWrap = document.getElementById('emailTextContainer');
+
+            if (mode === 'html') {
+                btnHtml?.classList.add('active');
+                btnText?.classList.remove('active');
+                htmlWrap?.classList.remove('hidden');
+                textWrap?.classList.add('hidden');
+            } else {
+                btnText?.classList.add('active');
+                btnHtml?.classList.remove('active');
+                textWrap?.classList.remove('hidden');
+                htmlWrap?.classList.add('hidden');
+            }
+        }
+
+        function copyEmailBody() {
+            const body = emailLogsState.currentModalEmailData?.body_text;
+            if (body) {
+                navigator.clipboard.writeText(body);
+                showToast("Email body copied to clipboard!");
+            }
+        }
+
+        async function resendCurrentModalEmail() {
+            if (emailLogsState.currentModalEmailId) {
+                await resendEmail(emailLogsState.currentModalEmailId);
+            }
+        }
+
+        async function resendEmail(id) {
+            try {
+                showToast("Re-dispatching email...");
+                const res = await fetch(`/api/v1/emails/${id}/resend`, { method: 'POST' });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    showToast(`Email re-sent to ${json.recipient}!`);
+                } else {
+                    showToast(`Notice: ${json.message || 'Queued to ledger'}`);
+                }
+                loadEmailLogs();
+            } catch (err) {
+                showToast(`Failed to resend: ${err.message}`);
+            }
+        }
+
+        async function triggerTestEmail() {
+            try {
+                showToast("Generating HN-One flight schedule test email...");
+                const res = await fetch('/api/v1/emails/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ recipient: 'kanha123raya@gmail.com' })
+                });
+                const json = await res.json();
+                showToast(`Test email created for ${json.recipient || 'kanha123raya@gmail.com'}!`);
+                await loadEmailLogs(0);
+                const targetId = json.email_id || json.id;
+                if (targetId) {
+                    openEmailPreview(targetId);
+                }
+            } catch (err) {
+                showToast(`Failed to send test email: ${err.message}`);
+            }
+        }
+
+        async function openEmailConfigModal() {
+            try {
+                const res = await fetch('/api/v1/emails/config');
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const cfg = await res.json();
+
+                const recInp = document.getElementById('cfgEmailRecipient');
+                const senderInp = document.getElementById('cfgEmailSenderName');
+                const hostInp = document.getElementById('cfgEmailSmtpHost');
+                const portInp = document.getElementById('cfgEmailSmtpPort');
+                const userInp = document.getElementById('cfgEmailSmtpUser');
+                const passInp = document.getElementById('cfgEmailSmtpPass');
+                const tlsInp = document.getElementById('cfgEmailUseTls');
+
+                if (recInp) recInp.value = cfg.recipient_email || cfg.recipient || 'kanha123raya@gmail.com';
+                if (senderInp) senderInp.value = cfg.sender_name || 'kanhiya lal';
+                if (hostInp) hostInp.value = cfg.smtp_host || '';
+                if (portInp) portInp.value = cfg.smtp_port || 587;
+                if (userInp) userInp.value = cfg.smtp_user || '';
+                if (passInp) passInp.value = ''; // Don't expose password
+                if (tlsInp) tlsInp.checked = cfg.smtp_use_tls !== false;
+
+                const trigStatus = document.getElementById('cfgTriggerStatus');
+                const trigFlights = document.getElementById('cfgTriggerFlights');
+                const trigDelivery = document.getElementById('cfgTriggerDelivery');
+                const trigClaim = document.getElementById('cfgTriggerClaim');
+
+                if (trigStatus) trigStatus.checked = cfg.notify_on_status_change !== false;
+                if (trigFlights) trigFlights.checked = cfg.notify_on_flight_schedule !== false;
+                if (trigDelivery) trigDelivery.checked = cfg.notify_on_delivery !== false;
+                if (trigClaim) trigClaim.checked = cfg.notify_on_discrepancy !== false;
+
+                document.getElementById('emailConfigModal').classList.add('open');
+            } catch (err) {
+                showToast(`Failed to load config: ${err.message}`);
+            }
+        }
+
+        async function saveEmailConfig() {
+            try {
+                const recipientVal = document.getElementById('cfgEmailRecipient')?.value.trim() || 'kanha123raya@gmail.com';
+                const payload = {
+                    recipient_email: recipientVal,
+                    sender_name: document.getElementById('cfgEmailSenderName')?.value.trim() || 'kanhiya lal',
+                    smtp_host: document.getElementById('cfgEmailSmtpHost')?.value.trim() || "",
+                    smtp_port: parseInt(document.getElementById('cfgEmailSmtpPort')?.value || '587', 10),
+                    smtp_user: document.getElementById('cfgEmailSmtpUser')?.value.trim() || "",
+                    smtp_use_tls: document.getElementById('cfgEmailUseTls')?.checked ?? true,
+                    notify_on_status_change: document.getElementById('cfgTriggerStatus')?.checked ?? true,
+                    notify_on_flight_schedule: document.getElementById('cfgTriggerFlights')?.checked ?? true,
+                    notify_on_delivery: document.getElementById('cfgTriggerDelivery')?.checked ?? true,
+                    notify_on_discrepancy: document.getElementById('cfgTriggerClaim')?.checked ?? true
+                };
+
+                const passVal = document.getElementById('cfgEmailSmtpPass')?.value;
+                if (passVal) payload.smtp_password = passVal;
+
+                const res = await fetch('/api/v1/emails/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    showToast('Email settings updated successfully!');
+                    closeModalById('emailConfigModal');
+                    const kpiRec = document.getElementById('emailKpiRecipient');
+                    if (kpiRec) kpiRec.textContent = recipientVal;
+                    loadEmailLogs();
+                } else {
+                    showToast('Failed to update email settings.');
+                }
+            } catch (err) {
+                showToast(`Error saving config: ${err.message}`);
+            }
+        }
+
+        /* =====================================================================
            INIT (NO AUTO-TRACKING ON PAGE LOAD)
            ===================================================================== */
         window.addEventListener('DOMContentLoaded', () => {
@@ -4536,6 +5367,7 @@
             loadManualSystemKpis();
             loadActiveAlerts();
             loadSystemProblems();
+            loadEmailLogs(0);
             setInterval(pollSafeRunner, 5000);
             setInterval(loadActiveAlerts, 30000);
         });

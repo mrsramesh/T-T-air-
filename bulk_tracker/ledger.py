@@ -80,6 +80,11 @@ class MasterLedgerManager:
         self.db_path = Path(db_path or DEFAULT_DB_PATH)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        try:
+            from bulk_tracker.email_service import email_service
+            email_service.ledger = self
+        except Exception:
+            pass
 
     def _get_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=60.0)
@@ -204,6 +209,60 @@ class MasterLedgerManager:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_status ON master_awb_ledger(status);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_updated ON master_awb_ledger(last_updated_at);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_sheet_date ON master_awb_ledger(sheet_added_date);")
+
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS email_notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                thread_id TEXT,
+                thread_seq INTEGER DEFAULT 1,
+                message_id TEXT,
+                in_reply_to TEXT,
+                references_header TEXT,
+                awb_clean TEXT,
+                awb_no TEXT,
+                carrier_name TEXT,
+                recipient TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                update_type TEXT NOT NULL,
+                change_summary TEXT,
+                body_text TEXT NOT NULL,
+                body_html TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'SENT',
+                error_message TEXT,
+                update_hash TEXT,
+                sent_at TEXT NOT NULL
+            );
+            """)
+
+            # Schema migration for existing email_notifications table
+            existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(email_notifications)").fetchall()}
+            if "thread_id" not in existing_cols:
+                conn.execute("ALTER TABLE email_notifications ADD COLUMN thread_id TEXT;")
+            if "thread_seq" not in existing_cols:
+                conn.execute("ALTER TABLE email_notifications ADD COLUMN thread_seq INTEGER DEFAULT 1;")
+            if "message_id" not in existing_cols:
+                conn.execute("ALTER TABLE email_notifications ADD COLUMN message_id TEXT;")
+            if "in_reply_to" not in existing_cols:
+                conn.execute("ALTER TABLE email_notifications ADD COLUMN in_reply_to TEXT;")
+            if "references_header" not in existing_cols:
+                conn.execute("ALTER TABLE email_notifications ADD COLUMN references_header TEXT;")
+
+            # Backfill any existing unthreaded email records
+            conn.execute("""
+                UPDATE email_notifications
+                SET thread_id = 'th_' || awb_clean,
+                    message_id = '<th_' || awb_clean || '-seq' || id || '@hnonefreight.com>'
+                WHERE thread_id IS NULL AND awb_clean IS NOT NULL;
+            """)
+
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_email_awb ON email_notifications(awb_clean);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_email_thread ON email_notifications(thread_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_email_msg_id ON email_notifications(message_id);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_email_hash ON email_notifications(update_hash);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_email_sent_at ON email_notifications(sent_at);")
+
+            self._reconcile_discrepancy_alerts(conn)
+            self._reconcile_stuck_alerts(conn)
             conn.commit()
 
     @sqlite_retry()
@@ -394,6 +453,202 @@ class MasterLedgerManager:
         except ValueError:
             return None
 
+    PRE_ACCEPTANCE_STATUSES = frozenset({
+        "", "BOOKED", "PENDING", "INFO_RECEIVED", "UNKNOWN",
+        "NOT_FOUND", "ERROR", "SKIPPED", "UNREACHABLE",
+    })
+    MIN_SAME_PCS_WEIGHT_LOSS_KG = 2.0
+    MIN_SAME_PCS_WEIGHT_LOSS_PCT = 0.02
+
+    @classmethod
+    def _is_in_custody(cls, status: Optional[str]) -> bool:
+        """Returns True once cargo is physically accepted/in airline custody."""
+        return (status or "").strip().upper() not in cls.PRE_ACCEPTANCE_STATUSES
+
+    @classmethod
+    def _evaluate_cargo_loss(
+        cls,
+        prev_status: Optional[str],
+        new_status: Optional[str],
+        ref_pcs: Optional[int],
+        new_pcs: Optional[int],
+        ref_wt: Optional[float],
+        new_wt: Optional[float],
+    ) -> Dict[str, Any]:
+        """
+        Evaluates whether a tracking update represents a genuine Cargo Loss claim.
+
+        Rules:
+        1. Pre-acceptance (BOOKED/PENDING/etc.) & acceptance handover (BOOKED -> ACCEPTED):
+           Booking/declared weights often differ from actual airline warehouse scale weights.
+           Do NOT raise a loss claim; instead refresh the custody baseline.
+        2. Loss-only direction:
+           Weight or piece INCREASES (e.g. 2427.0 -> 2461.0 kg) are NEVER cargo loss.
+           Refresh baseline when airline-verified values increase.
+        3. Piece loss (new_pcs < ref_pcs while in custody):
+           Always a valid Cargo Loss claim.
+        4. Same-pieces weight loss (new_pcs == ref_pcs while in custody):
+           Ignore minor scale/rounding/tare variance (< 2.0 kg or < 2.0%).
+           Only flag when loss is >= 2.0 kg AND >= 2.0% of baseline weight.
+        """
+        prev_in_custody = cls._is_in_custody(prev_status)
+        new_in_custody = cls._is_in_custody(new_status)
+
+        if not new_in_custody:
+            return {
+                "is_loss": False,
+                "pcs_loss": False,
+                "wt_loss": False,
+                "should_refresh_baseline": True,
+                "recovered": False,
+            }
+
+        if not prev_in_custody and new_in_custody:
+            return {
+                "is_loss": False,
+                "pcs_loss": False,
+                "wt_loss": False,
+                "should_refresh_baseline": True,
+                "recovered": True,
+            }
+
+        has_pcs = (ref_pcs is not None and ref_pcs > 0 and new_pcs is not None and new_pcs > 0)
+        has_wt = (ref_wt is not None and ref_wt > 0 and new_wt is not None and new_wt > 0)
+
+        pcs_loss = bool(has_pcs and new_pcs < ref_pcs)
+        wt_diff = (ref_wt - new_wt) if has_wt else 0.0
+
+        if pcs_loss:
+            wt_loss = bool(has_wt and wt_diff > 0.1)
+        elif has_wt and wt_diff > 0:
+            wt_pct = wt_diff / ref_wt
+            wt_loss = (
+                wt_diff >= cls.MIN_SAME_PCS_WEIGHT_LOSS_KG
+                and wt_pct >= cls.MIN_SAME_PCS_WEIGHT_LOSS_PCT
+            )
+        else:
+            wt_loss = False
+
+        is_loss = pcs_loss or wt_loss
+        increased = bool(
+            (has_pcs and new_pcs > ref_pcs)
+            or (has_wt and new_wt > ref_wt + 0.1 and not pcs_loss)
+        )
+        recovered = bool(
+            not is_loss
+            and (not has_pcs or new_pcs >= ref_pcs)
+            and (not has_wt or wt_diff < cls.MIN_SAME_PCS_WEIGHT_LOSS_KG or (wt_diff / ref_wt) < cls.MIN_SAME_PCS_WEIGHT_LOSS_PCT)
+        )
+
+        return {
+            "is_loss": is_loss,
+            "pcs_loss": pcs_loss,
+            "wt_loss": wt_loss,
+            "should_refresh_baseline": increased,
+            "recovered": recovered,
+        }
+
+    def _reconcile_discrepancy_alerts(self, conn: sqlite3.Connection):
+        """
+        Audits existing CARGO_DISCREPANCY alerts against production cargo-loss rules
+        and removes invalid false positives (e.g. weight increases, pre-acceptance
+        BOOKED changes, or sub-threshold scale rounding differences).
+        """
+        rows = conn.execute("""
+            SELECT a.id, a.awb_clean, a.details_json,
+                   m.status AS current_status, m.package_pieces, m.gross_weight
+            FROM shipment_alerts a
+            LEFT JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
+            WHERE a.alert_type = 'CARGO_DISCREPANCY'
+        """).fetchall()
+
+        for row in rows:
+            try:
+                details = json.loads(row["details_json"]) if row["details_json"] else {}
+            except Exception:
+                details = {}
+
+            ref_pcs = details.get("prev_pieces")
+            new_pcs = details.get("new_pieces")
+            ref_wt = details.get("prev_weight_kg")
+            new_wt = details.get("new_weight_kg")
+            status = row["current_status"] or details.get("status") or ""
+
+            # Evaluate as if the shipment was already in custody so true transit losses
+            # are preserved, while pre-acceptance, origin-acceptance (ACCEPTED),
+            # weight-gain, and noise alerts are purged.
+            if not self._is_in_custody(status) or status.strip().upper() == "ACCEPTED":
+                valid = False
+            else:
+                eval_res = self._evaluate_cargo_loss(
+                    prev_status="ACCEPTED",
+                    new_status=status,
+                    ref_pcs=ref_pcs,
+                    new_pcs=new_pcs,
+                    ref_wt=ref_wt,
+                    new_wt=new_wt,
+                )
+                valid = eval_res["is_loss"]
+
+            if not valid:
+                conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
+                cur_pcs = row["package_pieces"]
+                cur_wt = self._parse_weight_kg(row["gross_weight"])
+                conn.execute(
+                    """
+                    UPDATE master_awb_ledger
+                    SET discrepancy_flag = 0,
+                        baseline_pieces = COALESCE(?, baseline_pieces),
+                        baseline_weight_kg = COALESCE(?, baseline_weight_kg)
+                    WHERE awb_clean = ?
+                    """,
+                    (cur_pcs if (cur_pcs is not None and cur_pcs > 0) else None, cur_wt, row["awb_clean"]),
+                )
+
+    def _reconcile_stuck_alerts(self, conn: sqlite3.Connection, threshold_hours: float = 24.0):
+        """
+        Removes stale STUCK_24H alerts where:
+        - The shipment is in a terminal/non-trackable state (DELIVERED, ERROR, UNREACHABLE, SKIPPED, NOT_FOUND, PENDING)
+        - The shipment has already moved to a newer status than the alert recorded
+        - The shipment's current status_changed_at is less than 24h old
+        """
+        excluded = {"DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"}
+        now_dt = datetime.now()
+        rows = conn.execute("""
+            SELECT a.id, a.awb_clean, a.details_json,
+                   m.status AS current_status, m.status_changed_at, m.first_tracked_at
+            FROM shipment_alerts a
+            LEFT JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
+            WHERE a.alert_type = 'STUCK_24H'
+        """).fetchall()
+
+        for row in rows:
+            cur_status = (row["current_status"] or "").strip().upper()
+            if not cur_status or cur_status in excluded:
+                conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
+                conn.execute("UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?", (row["awb_clean"],))
+                continue
+
+            try:
+                details = json.loads(row["details_json"]) if row["details_json"] else {}
+            except Exception:
+                details = {}
+            alert_status = (details.get("status") or "").strip().upper()
+            if alert_status and alert_status != cur_status:
+                conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
+                conn.execute("UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?", (row["awb_clean"],))
+                continue
+
+            ref_ts = row["status_changed_at"] or row["first_tracked_at"]
+            if ref_ts:
+                try:
+                    ref_dt = datetime.strptime(ref_ts[:19], "%Y-%m-%d %H:%M:%S")
+                    if (now_dt - ref_dt).total_seconds() / 3600.0 < threshold_hours:
+                        conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
+                        conn.execute("UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?", (row["awb_clean"],))
+                except Exception:
+                    pass
+
     def _upsert_shipment_alert(
         self,
         conn: sqlite3.Connection,
@@ -563,6 +818,19 @@ class MasterLedgerManager:
                         "UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?",
                         (r["awb_clean"],),
                     )
+                    conn.execute(
+                        "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
+                        (r["awb_clean"],),
+                    )
+            # Clean up any STUCK_24H alerts for shipments now in excluded/terminal states
+            conn.execute("""
+                DELETE FROM shipment_alerts
+                WHERE alert_type = 'STUCK_24H'
+                  AND awb_clean IN (
+                      SELECT awb_clean FROM master_awb_ledger
+                      WHERE UPPER(status) IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                  )
+            """)
             conn.commit()
         return flagged
 
@@ -628,28 +896,34 @@ class MasterLedgerManager:
                 baseline_wt = b_wt if b_wt is not None else baseline_wt
                 discrepancy_flag = prev["discrepancy_flag"] or 0
 
-                # 1. Pieces / Weight Discrepancy Check (against previous or baseline)
+                # 1. Pieces / Weight Discrepancy Check (production cargo-loss rules)
+                prev_status = (prev["status"] or "").upper()
+                new_status = (record.status or "").upper()
                 ref_pcs = b_pcs if b_pcs is not None else prev_pcs
                 ref_wt = b_wt if b_wt is not None else prev_wt_kg
 
-                pcs_changed = (
-                    ref_pcs is not None and ref_pcs > 0
-                    and pkg_pieces is not None and pkg_pieces > 0
-                    and pkg_pieces != ref_pcs
-                )
-                wt_changed = (
-                    ref_wt is not None and ref_wt > 0
-                    and new_wt_kg is not None and new_wt_kg > 0
-                    and abs(new_wt_kg - ref_wt) > 0.1
+                loss_eval = self._evaluate_cargo_loss(
+                    prev_status=prev_status,
+                    new_status=new_status,
+                    ref_pcs=ref_pcs,
+                    new_pcs=pkg_pieces,
+                    ref_wt=ref_wt,
+                    new_wt=new_wt_kg,
                 )
 
-                if pcs_changed or wt_changed:
+                if loss_eval["should_refresh_baseline"]:
+                    if pkg_pieces is not None and pkg_pieces > 0:
+                        baseline_pcs = pkg_pieces
+                    if new_wt_kg is not None and new_wt_kg > 0:
+                        baseline_wt = new_wt_kg
+
+                if loss_eval["is_loss"]:
                     discrepancy_detected = True
                     discrepancy_flag = 1
                     parts = []
-                    if pcs_changed:
+                    if loss_eval["pcs_loss"]:
                         parts.append(f"Pieces: {ref_pcs} -> {pkg_pieces}")
-                    if wt_changed:
+                    if loss_eval["wt_loss"]:
                         parts.append(f"Weight: {ref_wt} kg -> {new_wt_kg} kg")
                     discrepancy_msg = " | ".join(parts)
                     self._upsert_shipment_alert(
@@ -672,24 +946,34 @@ class MasterLedgerManager:
                         now_iso=now_iso,
                         reopen_if_dismissed=True,
                     )
+                elif loss_eval["recovered"] and discrepancy_flag == 1:
+                    discrepancy_flag = 0
+                    conn.execute(
+                        "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'CARGO_DISCREPANCY'",
+                        (clean_key,),
+                    )
 
                 # 2. 24-Hour Same-Status Stagnation Check (excluding DELIVERED & terminal error states)
-                prev_status = (prev["status"] or "").upper()
-                new_status = (record.status or "").upper()
                 prev_act = prev["latest_activity"] or ""
                 prev_changed_at = prev["status_changed_at"] or prev["first_tracked_at"] or now_iso
 
                 if new_status != prev_status or (latest_act != "---" and latest_act != prev_act):
                     status_changed_at = now_iso
                     is_delayed_24h = 0
-                    # Auto-resolve any active STUCK_24H alert since shipment moved
+                    # Auto-resolve (remove) any STUCK_24H alert since shipment moved
                     conn.execute(
-                        "UPDATE shipment_alerts SET is_dismissed = 1, dismissed_at = ?, updated_at = ? WHERE awb_clean = ? AND alert_type = 'STUCK_24H' AND is_dismissed = 0",
-                        (now_iso, now_iso, clean_key),
+                        "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
+                        (clean_key,),
                     )
                 else:
                     status_changed_at = prev_changed_at
-                    if new_status not in ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"):
+                    if new_status in ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"):
+                        is_delayed_24h = 0
+                        conn.execute(
+                            "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
+                            (clean_key,),
+                        )
+                    else:
                         try:
                             ref_dt = datetime.strptime(prev_changed_at[:19], "%Y-%m-%d %H:%M:%S")
                             hrs = (datetime.now() - ref_dt).total_seconds() / 3600.0
@@ -755,11 +1039,11 @@ class MasterLedgerManager:
                 last_airline_tracked_at = excluded.last_airline_tracked_at,
                 tracked_count = master_awb_ledger.tracked_count + 1,
                 raw_payload_json = COALESCE(excluded.raw_payload_json, master_awb_ledger.raw_payload_json),
-                baseline_pieces = COALESCE(master_awb_ledger.baseline_pieces, excluded.baseline_pieces),
-                baseline_weight_kg = COALESCE(master_awb_ledger.baseline_weight_kg, excluded.baseline_weight_kg),
+                baseline_pieces = COALESCE(excluded.baseline_pieces, master_awb_ledger.baseline_pieces),
+                baseline_weight_kg = COALESCE(excluded.baseline_weight_kg, master_awb_ledger.baseline_weight_kg),
                 status_changed_at = excluded.status_changed_at,
                 is_delayed_24h = excluded.is_delayed_24h,
-                discrepancy_flag = CASE WHEN excluded.discrepancy_flag = 1 THEN 1 ELSE master_awb_ledger.discrepancy_flag END;
+                discrepancy_flag = excluded.discrepancy_flag;
             """, (
                 clean_key, record.awb, customer, pkg_pieces, pkg_display,
                 gross_wt, vol_wt, iata_display, prefix, record.carrier_name, carrier_code,
@@ -780,6 +1064,18 @@ class MasterLedgerManager:
                 )
             except Exception:
                 pass
+
+        # Automated HN-One Email Notification Dispatch
+        try:
+            from bulk_tracker.email_service import email_service
+            prev_dict = dict(prev) if prev else None
+            email_service.notify_if_updated_async(
+                record=record,
+                prev_data=prev_dict,
+                discrepancy_msg=discrepancy_msg if discrepancy_detected else None,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to trigger automated email notification for {record.awb}: {e}")
 
         return self.get_record_by_awb(clean_key) or {}
 

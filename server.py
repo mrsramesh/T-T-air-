@@ -16,6 +16,7 @@ import io
 from typing import List, Optional, Dict, Any
 from fastapi import FastAPI, HTTPException, Query, UploadFile, File
 from fastapi.responses import HTMLResponse, StreamingResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -51,6 +52,7 @@ from bulk_tracker.google_sheets import (
 from bulk_tracker.autopilot import AutoPilotManager
 from bulk_tracker.safe_runner import SafeChunkedTracker
 from bulk_tracker.acmes_client import acmes_client
+from bulk_tracker.email_service import email_service
 from bulk_tracker.proxy_pool import proxy_pool, install_requests_proxy_hook
 from bulk_tracker.circuit_breaker import circuit_breaker
 from bulk_tracker.notifier import notifier
@@ -64,6 +66,11 @@ app = FastAPI(
     description="Industry-level API service for tracking Air India Cargo (098), Lufthansa Cargo (020), Emirates SkyCargo (176), Kuwait Airways (229), British Airways Cargo (125), Virgin Atlantic Cargo (932), Qatar Airways Cargo (157), EgyptAir Cargo (077), Neos Air Cargo (703), and IndiGo CarGo (312). Features bulk extraction, Excel export, and concurrent multi-carrier tracking.",
     version="11.0.0",
 )
+
+# Mount static files for branding assets, banners, and icons
+static_dir = PROJECT_ROOT / "static"
+static_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 @app.on_event("startup")
 def on_app_startup():
@@ -408,6 +415,107 @@ def track_acmes_cargo(
             "awb": awb,
             "cto": cto or "CELEBI",
         }
+
+
+# =========================================================================
+# Automated HN-One Email Notifications & Dispatch Ledger
+# =========================================================================
+
+class EmailConfigPayload(BaseModel):
+    enabled: Optional[bool] = True
+    recipient_email: Optional[str] = "kanha123raya@gmail.com"
+    sender_name: Optional[str] = "kanhiya lal"
+    sender_title: Optional[str] = "Ocean/Air OPS. & C.S"
+    company_name: Optional[str] = "HN-One Freight Private Limited."
+    company_tagline: Optional[str] = '"Delivering Excellence, Every Mile"'
+    company_phone: Optional[str] = "+91 9711990524"
+    company_email: Optional[str] = "info@hnonefreight.com"
+    company_website: Optional[str] = "www.hnonefreight.com"
+    smtp_host: Optional[str] = ""
+    smtp_port: Optional[int] = 587
+    smtp_user: Optional[str] = ""
+    smtp_password: Optional[str] = ""
+    smtp_from: Optional[str] = "info@hnonefreight.com"
+    smtp_use_tls: Optional[bool] = True
+    notify_on_status_change: Optional[bool] = True
+    notify_on_flight_schedule: Optional[bool] = True
+    notify_on_delivery: Optional[bool] = True
+    notify_on_discrepancy: Optional[bool] = True
+
+class TestEmailPayload(BaseModel):
+    recipient: Optional[str] = None
+
+
+@app.get("/api/v1/emails", tags=["Email Notifications"])
+def get_emails_list(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    search: Optional[str] = Query(None),
+    status: Optional[str] = Query("ALL"),
+):
+    """Retrieves paginated dispatch log of automated HN-One tracking emails."""
+    return email_service.get_email_logs(limit=limit, offset=offset, search=search, status=status)
+
+
+@app.get("/api/v1/emails/threads", tags=["Email Notifications"])
+def get_email_threads_list(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    search: Optional[str] = Query(None),
+    status: Optional[str] = Query("ALL"),
+):
+    """Retrieves paginated grouped AWB email threads consolidating all updates in single thread."""
+    return email_service.get_email_threads(limit=limit, offset=offset, search=search, status=status)
+
+
+@app.get("/api/v1/emails/threads/{thread_id_or_awb}", tags=["Email Notifications"])
+def get_email_thread_detail(thread_id_or_awb: str):
+    """Retrieves complete conversation thread history and all messages for a specific AWB."""
+    res = email_service.get_thread_by_id_or_awb(thread_id_or_awb)
+    if not res:
+        raise HTTPException(status_code=404, detail=f"Thread '{thread_id_or_awb}' not found")
+    return res
+
+
+@app.get("/api/v1/emails/config", tags=["Email Notifications"])
+def get_email_service_config():
+    """Retrieves current email configuration (password masked)."""
+    cfg = dict(email_service.get_config())
+    if cfg.get("smtp_password"):
+        cfg["smtp_password_masked"] = "••••••••"
+    return cfg
+
+
+@app.post("/api/v1/emails/config", tags=["Email Notifications"])
+def update_email_service_config(payload: EmailConfigPayload):
+    """Updates automated email recipient, SMTP credentials, and notification triggers."""
+    patch = payload.dict(exclude_unset=True)
+    if "smtp_password" in patch and not patch["smtp_password"]:
+        del patch["smtp_password"]
+    updated = email_service.save_config(patch)
+    return {"status": "success", "message": "Email configuration saved.", "config": updated}
+
+
+@app.post("/api/v1/emails/test", tags=["Email Notifications"])
+def send_test_email_notification(payload: Optional[TestEmailPayload] = None):
+    """Sends a sample flight schedule update email to the designated recipient."""
+    recipient = payload.recipient if payload else None
+    return email_service.send_test_email(recipient=recipient)
+
+
+@app.get("/api/v1/emails/{email_id}", tags=["Email Notifications"])
+def get_email_detail(email_id: int):
+    """Retrieves full details of a specific email notification including HTML and PlainText body."""
+    rec = email_service.get_email_by_id(email_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail=f"Email #{email_id} not found")
+    return rec
+
+
+@app.post("/api/v1/emails/{email_id}/resend", tags=["Email Notifications"])
+def resend_email_item(email_id: int):
+    """Re-dispatches an email to the recipient."""
+    return email_service.resend_email(email_id)
 
 
 # =========================================================================

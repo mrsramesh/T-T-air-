@@ -96,3 +96,82 @@ def test_24h_delay_flag_excludes_delivered():
         refreshed = ledger.get_active_alerts()
         assert refreshed["total"] == 0
         assert refreshed["persistent_count"] == 1
+
+
+def test_weight_increase_and_scale_noise_do_not_trigger_claim():
+    with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        ledger = MasterLedgerManager(Path(tmp.name))
+
+        # Real case 098-32535440: 168 pcs, 2427.0 kg -> 2461.0 kg (weight INCREASED)
+        ledger.upsert_record(_make_record(awb="098-32535440", pieces=168, weight="2427.0 KG", status="ACCEPTED", loc="DEL"))
+        rec = ledger.upsert_record(_make_record(awb="098-32535440", pieces=168, weight="2461.0 KG", status="ARRIVED", loc="DXB"))
+        assert rec["discrepancy_flag"] == 0
+        assert rec["baseline_weight_kg"] == 2461.0
+        assert ledger.get_active_alerts()["discrepancy_count"] == 0
+
+        # Minor scale variance with same pieces (5366 -> 5356 kg = 0.19%) -> NO claim
+        ledger.upsert_record(_make_record(awb="020-05311541", pieces=40, weight="5366.0 KG", status="ACCEPTED", loc="DEL"))
+        rec2 = ledger.upsert_record(_make_record(awb="020-05311541", pieces=40, weight="5356.0 KG", status="ARRIVED", loc="FRA"))
+        assert rec2["discrepancy_flag"] == 0
+        assert ledger.get_active_alerts()["discrepancy_count"] == 0
+
+
+def test_booking_to_accepted_handover_and_real_custody_loss():
+    with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        ledger = MasterLedgerManager(Path(tmp.name))
+
+        # Booking estimate vs airline acceptance scale weight -> NO claim, anchors baseline at 767.0
+        ledger.upsert_record(_make_record(awb="020-05310200", pieces=20, weight="810.7 KG", status="BOOKED", loc="DEL"))
+        rec_acc = ledger.upsert_record(_make_record(awb="020-05310200", pieces=20, weight="767.0 KG", status="ACCEPTED", loc="DEL"))
+        assert rec_acc["discrepancy_flag"] == 0
+        assert rec_acc["baseline_weight_kg"] == 767.0
+
+        # Real pilferage in transit (same 20 pcs, 767.0 -> 600.0 kg = -21.8%) -> VALID CLAIM
+        rec_arr = ledger.upsert_record(_make_record(awb="020-05310200", pieces=20, weight="600.0 KG", status="ARRIVED", loc="FRA"))
+        assert rec_arr["discrepancy_flag"] == 1
+        active = ledger.get_active_alerts()
+        assert active["discrepancy_count"] == 1
+        assert active["alerts"][0]["awb_no"] == "020-05310200"
+
+
+def test_split_shipment_recovery_clears_alert():
+    with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        ledger = MasterLedgerManager(Path(tmp.name))
+
+        ledger.upsert_record(_make_record(awb="098-99990000", pieces=168, weight="2461.0 KG", status="ACCEPTED", loc="DEL"))
+        # Partial arrival (110 pcs) triggers alert
+        rec_partial = ledger.upsert_record(_make_record(awb="098-99990000", pieces=110, weight="1611.4 KG", status="ARRIVED", loc="DXB"))
+        assert rec_partial["discrepancy_flag"] == 1
+        assert ledger.get_active_alerts()["discrepancy_count"] == 1
+
+        # Remaining ULD arrives -> 168 pcs, 2461.0 kg -> auto-clears alert
+        rec_full = ledger.upsert_record(_make_record(awb="098-99990000", pieces=168, weight="2461.0 KG", status="ARRIVED", loc="DXB"))
+        assert rec_full["discrepancy_flag"] == 0
+        assert ledger.get_active_alerts()["discrepancy_count"] == 0
+        assert ledger.get_active_alerts()["persistent_count"] == 0
+
+
+def test_stuck_24h_auto_clears_when_shipment_moves_or_errors():
+    with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        ledger = MasterLedgerManager(Path(tmp.name))
+
+        ledger.upsert_record(_make_record(awb="098-11110000", status="ACCEPTED", loc="DEL"))
+        old_ts = (datetime.now() - timedelta(hours=30)).strftime("%Y-%m-%d %H:%M:%S")
+        with ledger._get_connection() as conn:
+            conn.execute(
+                "UPDATE master_awb_ledger SET status_changed_at = ? WHERE awb_clean = '09811110000'",
+                (old_ts,),
+            )
+            conn.commit()
+
+        active = ledger.get_active_alerts()
+        assert active["delayed_24h_count"] == 1
+        assert active["persistent_count"] == 1
+
+        # Shipment moves to ARRIVED -> STUCK_24H must be completely cleared (including persistent_count)
+        ledger.upsert_record(_make_record(awb="098-11110000", status="ARRIVED", loc="DXB"))
+        after_move = ledger.get_active_alerts()
+        assert after_move["delayed_24h_count"] == 0
+        assert after_move["persistent_count"] == 0
+
+
