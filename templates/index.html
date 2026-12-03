@@ -2084,6 +2084,7 @@
                         <div class="segmented" style="height:32px;">
                             <button id="btnEmailViewThreads" class="seg-btn active" onclick="switchEmailTableView('threads')">🧵 Group by AWB Thread</button>
                             <button id="btnEmailViewFlat" class="seg-btn" onclick="switchEmailTableView('flat')">📋 All Logs</button>
+                            <button id="btnEmailViewCopilot" class="seg-btn" onclick="switchEmailTableView('copilot')">🤖 AI Replies &amp; Claims</button>
                         </div>
                         <input id="emailSearchInput" class="input" type="text" placeholder="Search AWB, Subject, Recipient..." style="width:210px; height:32px; font-size:12px;" oninput="debounceEmailSearch()" />
                         <select id="emailStatusFilter" class="select" style="height:32px; font-size:12px;" onchange="loadEmailLogs()">
@@ -2095,6 +2096,7 @@
                     </div>
                 </div>
 
+                <div id="emailDispatchTableWrap">
                 <div class="table-wrap">
                     <table class="data-table">
                         <thead id="emailLogsThead">
@@ -2120,6 +2122,112 @@
                     <div class="row-gap" style="gap:6px;">
                         <button id="emailPrevPageBtn" class="btn btn-secondary btn-sm" onclick="changeEmailPage(-1)" disabled>&larr; Prev</button>
                         <button id="emailNextPageBtn" class="btn btn-secondary btn-sm" onclick="changeEmailPage(1)" disabled>Next &rarr;</button>
+                    </div>
+                </div>
+                </div>
+
+                <!-- HN-One Trained AI Replies & Airline Claims Desk -->
+                <div id="emailCopilotPanel" class="hidden" style="padding:18px 20px;">
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:16px;">
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">AWB NUMBER</label>
+                            <input id="cpAwbInput" class="input mono" type="text" placeholder="e.g. 020-04637566" style="width:100%;" />
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">SCENARIO / WORKFLOW</label>
+                            <select id="cpCaseType" class="select" style="width:100%;">
+                                <option value="AUTO">Auto-Detect Scenario from Message</option>
+                                <option value="TRACKING_UPDATE">Client Tracking Update / Quote Relay</option>
+                                <option value="DELAY_ESCALATION">Flight Delay / Offload Escalation</option>
+                                <option value="WEIGHT_PC_DIFFERENCE">Weight / Pieces Difference &amp; Post-TD Amendment</option>
+                                <option value="SPLIT_PARTIAL_UPLIFT">Split / Partial Upliftment &amp; HLD</option>
+                                <option value="HOLD_AND_PAYMENT_RELEASE">Hold Instruction / Payment Release</option>
+                                <option value="CUSTOMS_DOCS_HOLD">Customs / EORI / FHL-FWB / RFS Hold</option>
+                                <option value="BILLING_DISPUTE_CCA">Billing / EAW-EAP / Debit Note Query</option>
+                                <option value="AIRLINE_CLAIM">Airline Preliminary &amp; Liability Claim</option>
+                                <option value="AIRLINE_APPROVAL_REPLY">Airline Response &amp; Approval Handler</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">BOOKED vs ACTUAL PCS / WT</label>
+                            <div style="display:flex; gap:6px;">
+                                <input id="cpActualPcs" class="input" type="number" placeholder="Actual Pcs" style="width:50%;" />
+                                <input id="cpActualWt" class="input" type="text" placeholder="Actual Wt (kg)" style="width:50%;" />
+                            </div>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">CLAIM AMOUNT (INR)</label>
+                            <input id="cpClaimAmount" class="input" type="number" placeholder="0" style="width:100%;" />
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px;">
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">DISCREPANCY / DELAY SUMMARY</label>
+                            <textarea id="cpDiscrepancy" class="input" rows="3" placeholder="e.g. Offloaded on SAN-LAX, or 2 pcs / 18 kg short weight after TD..." style="width:100%; padding:10px; font-size:12.5px;"></textarea>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:11px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">AIRLINE / CLIENT INCOMING MESSAGE (OPTIONAL)</label>
+                            <textarea id="cpAirlineReply" class="input" rows="3" placeholder="Paste airline reply (e.g. CRM ref, rebooking, Credit Note, GCR rejection) to parse approval &amp; draft next reply..." style="width:100%; padding:10px; font-size:12.5px;"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="row-gap" style="gap:8px; flex-wrap:wrap; margin-bottom:16px;">
+                        <button class="btn btn-primary btn-sm" onclick="generateCopilotDrafts()">✨ Generate HN-One Drafts</button>
+                        <button class="btn btn-secondary btn-sm" onclick="parseAirlineReplyOnly()">🔍 Parse Airline Approval</button>
+                        <button class="btn btn-secondary btn-sm" onclick="saveAsClaimCase()">💾 Save to Claims Ledger</button>
+                        <span id="cpParsedBadge" class="badge badge-neutral hidden" style="margin-left:auto;"></span>
+                    </div>
+
+                    <div id="cpDraftsGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:20px;">
+                        <div style="background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                                <strong style="font-size:12.5px; color:var(--sky);">👤 Client Email Draft</strong>
+                                <button class="btn btn-secondary btn-sm" onclick="copyCopilotDraft('client')">Copy</button>
+                            </div>
+                            <input id="cpClientSubj" class="input" type="text" placeholder="Client email subject..." style="width:100%; margin-bottom:8px; font-size:12px;" />
+                            <textarea id="cpClientBody" class="input mono" rows="10" placeholder="Generated HN-One client reply will appear here..." style="width:100%; padding:10px; font-size:12px;"></textarea>
+                        </div>
+                        <div style="background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                                <strong style="font-size:12.5px; color:var(--amber);">✈️ Airline Claim / Escalation Draft</strong>
+                                <button class="btn btn-secondary btn-sm" onclick="copyCopilotDraft('airline')">Copy</button>
+                            </div>
+                            <input id="cpAirlineSubj" class="input" type="text" placeholder="Airline email subject..." style="width:100%; margin-bottom:8px; font-size:12px;" />
+                            <textarea id="cpAirlineBody" class="input mono" rows="10" placeholder="Generated airline claim / escalation email will appear here..." style="width:100%; padding:10px; font-size:12px;"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Claims & Approval Tracker Table -->
+                    <div style="border-top:1px solid var(--border-subtle); padding-top:16px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <div>
+                                <div class="card-title" style="font-size:14px;">Airline Claims, Discrepancies &amp; Approval Ledger</div>
+                                <div id="claimsStatsSummary" style="font-size:12px; color:var(--text-secondary);">Loading claims...</div>
+                            </div>
+                            <div class="row-gap" style="gap:6px;">
+                                <button class="btn btn-primary btn-sm" onclick="autoSyncClaimsAlerts()">⚡ Sync Active Alerts</button>
+                                <button class="btn btn-secondary btn-sm" onclick="loadClaimsCases()">Refresh Claims</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>AWB</th>
+                                        <th>CARRIER</th>
+                                        <th>TYPE</th>
+                                        <th>STATUS</th>
+                                        <th>CLAIM REF / CN</th>
+                                        <th>CLAIMED / APPROVED</th>
+                                        <th style="text-align:right;">ACTIONS</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="claimsCasesTbody">
+                                    <tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-muted);">No claim cases yet.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -4833,8 +4941,238 @@
             emailLogsState.viewMode = mode;
             document.getElementById('btnEmailViewThreads')?.classList.toggle('active', mode === 'threads');
             document.getElementById('btnEmailViewFlat')?.classList.toggle('active', mode === 'flat');
+            document.getElementById('btnEmailViewCopilot')?.classList.toggle('active', mode === 'copilot');
+
+            const dispatchWrap = document.getElementById('emailDispatchTableWrap');
+            const copilotPanel = document.getElementById('emailCopilotPanel');
+            if (mode === 'copilot') {
+                dispatchWrap?.classList.add('hidden');
+                copilotPanel?.classList.remove('hidden');
+                loadClaimsCases();
+                return;
+            }
+            dispatchWrap?.classList.remove('hidden');
+            copilotPanel?.classList.add('hidden');
             emailLogsState.page = 0;
             loadEmailLogs();
+        }
+
+        function _getCopilotPayload() {
+            const pcsRaw = document.getElementById('cpActualPcs')?.value;
+            const amtRaw = document.getElementById('cpClaimAmount')?.value;
+            return {
+                awb_no: (document.getElementById('cpAwbInput')?.value || '').trim(),
+                case_type: document.getElementById('cpCaseType')?.value || 'TRACKING_UPDATE',
+                actual_pieces: pcsRaw ? parseInt(pcsRaw, 10) : null,
+                actual_weight: (document.getElementById('cpActualWt')?.value || '').trim() || null,
+                claim_amount: amtRaw ? parseFloat(amtRaw) : 0,
+                discrepancy_summary: (document.getElementById('cpDiscrepancy')?.value || '').trim(),
+                airline_response_text: (document.getElementById('cpAirlineReply')?.value || '').trim(),
+            };
+        }
+
+        async function generateCopilotDrafts() {
+            const payload = _getCopilotPayload();
+            if (!payload.awb_no) {
+                showToast('Please enter an AWB Number first', 'warning');
+                return;
+            }
+            try {
+                const res = await fetch('/api/v1/email-intelligence/draft', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Draft generation failed');
+                document.getElementById('cpClientSubj').value = data.client_draft?.subject || '';
+                document.getElementById('cpClientBody').value = data.client_draft?.body_text || '';
+                document.getElementById('cpAirlineSubj').value = data.airline_draft?.subject || '';
+                document.getElementById('cpAirlineBody').value = data.airline_draft?.body_text || '';
+
+                const badge = document.getElementById('cpParsedBadge');
+                if (badge) {
+                    if (data.parsed_airline) {
+                        badge.textContent = `Scenario: ${data.case_type} · ${data.parsed_airline.outcome}${data.parsed_airline.claim_ref ? ' · Ref ' + data.parsed_airline.claim_ref : ''}`;
+                        badge.className = `badge ${data.parsed_airline.outcome === 'APPROVED' ? 'badge-emerald' : 'badge-sky'}`;
+                        badge.classList.remove('hidden');
+                    } else if (data.detected_intent) {
+                        badge.textContent = `Auto-Detected: ${data.case_type} (${data.detected_intent.severity})`;
+                        badge.className = 'badge badge-sky';
+                        badge.classList.remove('hidden');
+                    } else {
+                        badge.classList.add('hidden');
+                    }
+                }
+                showToast('HN-One Client & Airline drafts generated (Read-only preview)', 'success');
+            } catch (e) {
+                showToast('Draft error: ' + e.message, 'error');
+            }
+        }
+
+        async function parseAirlineReplyOnly() {
+            const responseText = (document.getElementById('cpAirlineReply')?.value || '').trim();
+            const awbNo = (document.getElementById('cpAwbInput')?.value || '').trim();
+            if (!responseText) {
+                showToast('Paste an airline reply first to parse approval/outcome', 'warning');
+                return;
+            }
+            try {
+                const res = await fetch('/api/v1/email-intelligence/parse-airline-reply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ awb_no: awbNo, response_text: responseText }),
+                });
+                const data = await res.json();
+                const badge = document.getElementById('cpParsedBadge');
+                if (badge) {
+                    badge.textContent = `${data.outcome}${data.claim_ref ? ' · Ref ' + data.claim_ref : ''}${data.credit_note_no ? ' · CN ' + data.credit_note_no : ''}`;
+                    badge.className = `badge ${data.outcome === 'APPROVED' ? 'badge-emerald' : (data.outcome === 'REJECTED_GCR' ? 'badge-rose' : 'badge-amber')}`;
+                    badge.classList.remove('hidden');
+                }
+                showToast(`${data.summary} Next: ${data.next_action}`, 'info');
+            } catch (e) {
+                showToast('Parse error: ' + e.message, 'error');
+            }
+        }
+
+        async function saveAsClaimCase() {
+            const payload = _getCopilotPayload();
+            if (!payload.awb_no) {
+                showToast('Enter an AWB Number before saving', 'warning');
+                return;
+            }
+            try {
+                const res = await fetch('/api/v1/claims', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Save failed');
+                showToast(`Saved Claim/Case #${data.id} for ${data.awb_no}`, 'success');
+                loadClaimsCases();
+            } catch (e) {
+                showToast('Save error: ' + e.message, 'error');
+            }
+        }
+
+        let _claimsCache = {};
+
+        async function autoSyncClaimsAlerts() {
+            try {
+                const res = await fetch('/api/v1/claims/auto-sync', { method: 'POST' });
+                const data = await res.json();
+                showToast(`Auto-synced ${data.created_count || 0} new case(s) from active alerts`, 'success');
+                loadClaimsCases();
+            } catch (e) {
+                showToast('Auto-sync error: ' + e.message, 'error');
+            }
+        }
+
+        function loadCaseIntoEditor(caseId) {
+            const c = _claimsCache[caseId];
+            if (!c) return;
+            document.getElementById('cpAwbInput').value = c.awb_no || '';
+            document.getElementById('cpCaseType').value = c.case_type || 'AUTO';
+            document.getElementById('cpDiscrepancy').value = c.discrepancy_summary || '';
+            document.getElementById('cpClaimAmount').value = c.claim_amount || 0;
+            document.getElementById('cpClientSubj').value = c.client_draft_subject || '';
+            document.getElementById('cpClientBody').value = c.client_draft_body || '';
+            document.getElementById('cpAirlineSubj').value = c.airline_draft_subject || '';
+            document.getElementById('cpAirlineBody').value = c.airline_draft_body || '';
+            showToast(`Loaded drafts for Case #${caseId} (${c.awb_no})`, 'info');
+        }
+
+        async function loadClaimsCases() {
+            const tbody = document.getElementById('claimsCasesTbody');
+            const summary = document.getElementById('claimsStatsSummary');
+            if (!tbody) return;
+            try {
+                const res = await fetch('/api/v1/claims');
+                const data = await res.json();
+                const st = data.stats || {};
+                if (summary) {
+                    summary.textContent = `Total: ${st.total || 0} · Active: ${st.active_count || 0} · Approved: ${st.approved_count || 0} · Claimed: INR ${(st.total_claimed || 0).toLocaleString()} · Approved: INR ${(st.total_approved || 0).toLocaleString()}`;
+                }
+                const cases = data.cases || [];
+                _claimsCache = {};
+                cases.forEach(c => { _claimsCache[c.id] = c; });
+                if (!cases.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-muted);">No claim or discrepancy cases recorded yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = cases.map(c => {
+                    const stBadge = c.status === 'APPROVED' ? 'badge-emerald' : (c.status === 'REJECTED' ? 'badge-rose' : (c.status === 'PARTIALLY_APPROVED' ? 'badge-amber' : 'badge-sky'));
+                    return `
+                        <tr>
+                            <td class="mono" style="font-weight:700;">${escapeHtml(c.awb_no)}<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(c.origin || '')} &rarr; ${escapeHtml(c.destination || '')}</div></td>
+                            <td>${escapeHtml(c.carrier_name || '---')}</td>
+                            <td><span class="badge badge-neutral">${escapeHtml(c.case_type)}</span></td>
+                            <td><span class="badge ${stBadge}">${escapeHtml(c.status)}</span></td>
+                            <td class="mono" style="font-size:12px;">${escapeHtml(c.airline_claim_ref || '---')}${c.credit_note_no ? '<br><span style="color:var(--emerald);">CN: ' + escapeHtml(c.credit_note_no) + '</span>' : ''}</td>
+                            <td class="mono" style="font-size:12px;">${escapeHtml(c.currency || 'INR')} ${(c.claim_amount || 0).toLocaleString()}<br><span style="color:var(--emerald);">Appr: ${(c.approved_amount || 0).toLocaleString()}</span></td>
+                            <td style="text-align:right; white-space:nowrap;">
+                                <button class="btn btn-secondary btn-sm" onclick="loadCaseIntoEditor(${c.id})">View Drafts</button>
+                                <button class="btn btn-secondary btn-sm" onclick="approveClaimQuick(${c.id})">Mark Approved</button>
+                                <button class="btn btn-secondary btn-sm" onclick="dispatchClaimDraft(${c.id}, 'airline')">Send Airline</button>
+                                <button class="btn btn-secondary btn-sm" onclick="dispatchClaimDraft(${c.id}, 'client')">Send Client</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (e) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--rose);">Failed to load claims: ${escapeHtml(e.message)}</td></tr>`;
+            }
+        }
+
+        async function approveClaimQuick(caseId) {
+            const cn = prompt('Enter Airline Credit Note / Approval Reference (optional):', '');
+            if (cn === null) return;
+            const amtStr = prompt('Enter Approved Amount (INR):', '0');
+            if (amtStr === null) return;
+            try {
+                const res = await fetch(`/api/v1/claims/${caseId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        status: 'APPROVED',
+                        credit_note_no: cn.trim(),
+                        approved_amount: parseFloat(amtStr) || 0,
+                    }),
+                });
+                if (!res.ok) throw new Error('Update failed');
+                showToast(`Claim #${caseId} marked APPROVED`, 'success');
+                loadClaimsCases();
+            } catch (e) {
+                showToast('Error: ' + e.message, 'error');
+            }
+        }
+
+        async function dispatchClaimDraft(caseId, target) {
+            if (!confirm(`Dispatch ${target.toUpperCase()} email for Claim Case #${caseId}?`)) return;
+            try {
+                const res = await fetch(`/api/v1/claims/${caseId}/dispatch`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ target }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Dispatch failed');
+                showToast(`Dispatched ${target} email (${data.status || 'OK'})`, 'success');
+                loadClaimsCases();
+            } catch (e) {
+                showToast('Dispatch error: ' + e.message, 'error');
+            }
+        }
+
+        function copyCopilotDraft(target) {
+            const subj = document.getElementById(target === 'airline' ? 'cpAirlineSubj' : 'cpClientSubj')?.value || '';
+            const body = document.getElementById(target === 'airline' ? 'cpAirlineBody' : 'cpClientBody')?.value || '';
+            const full = `Subject: ${subj}\n\n${body}`;
+            navigator.clipboard?.writeText(full).then(() => {
+                showToast(`${target.toUpperCase()} draft copied to clipboard`, 'success');
+            });
         }
 
         async function loadEmailLogs(page = null) {

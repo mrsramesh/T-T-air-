@@ -53,6 +53,12 @@ from bulk_tracker.autopilot import AutoPilotManager
 from bulk_tracker.safe_runner import SafeChunkedTracker
 from bulk_tracker.acmes_client import acmes_client
 from bulk_tracker.email_service import email_service
+from bulk_tracker.email_intelligence import (
+    email_intelligence,
+    LEARNED_PLAYBOOK,
+    parse_airline_response,
+    classify_message_intent,
+)
 from bulk_tracker.proxy_pool import proxy_pool, install_requests_proxy_hook
 from bulk_tracker.circuit_breaker import circuit_breaker
 from bulk_tracker.notifier import notifier
@@ -60,6 +66,10 @@ from bulk_tracker.notifier import notifier
 sheets_tracker = GoogleSheetsTracker()
 autopilot = AutoPilotManager(sheets_tracker, master_ledger)
 safe_runner = SafeChunkedTracker(master_ledger)
+if not email_service.ledger:
+    email_service.ledger = master_ledger
+email_intelligence.ledger = master_ledger
+email_intelligence.email_svc = email_service
 
 app = FastAPI(
     title="Multi-Carrier Air Cargo Tracking API",
@@ -516,6 +526,143 @@ def get_email_detail(email_id: int):
 def resend_email_item(email_id: int):
     """Re-dispatches an email to the recipient."""
     return email_service.resend_email(email_id)
+
+
+# =========================================================================
+# HN-One Email Intelligence, Client Reply & Airline Claims Endpoints
+# =========================================================================
+
+class DraftPackPayload(BaseModel):
+    awb_no: str
+    case_type: str = "TRACKING_UPDATE"
+    carrier_name: Optional[str] = None
+    origin: Optional[str] = None
+    destination: Optional[str] = None
+    status: Optional[str] = None
+    flight_details: Optional[str] = None
+    latest_activity: Optional[str] = None
+    booked_pieces: Optional[int] = None
+    booked_weight: Optional[str] = None
+    actual_pieces: Optional[int] = None
+    actual_weight: Optional[str] = None
+    discrepancy_summary: Optional[str] = None
+    claim_amount: Optional[float] = 0.0
+    currency: Optional[str] = "INR"
+    client_name: Optional[str] = "Sir/Ma’am"
+    client_email: Optional[str] = None
+    airline_response_text: Optional[str] = None
+    client_message: Optional[str] = None
+
+
+class ParseAirlineReplyPayload(BaseModel):
+    awb_no: Optional[str] = ""
+    response_text: str
+
+
+class ClaimCaseCreatePayload(DraftPackPayload):
+    severity: Optional[str] = "MEDIUM"
+    status: Optional[str] = None
+    approved_amount: Optional[float] = 0.0
+    airline_claim_ref: Optional[str] = ""
+    credit_note_no: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class ClaimCaseUpdatePayload(BaseModel):
+    status: Optional[str] = None
+    severity: Optional[str] = None
+    booked_pieces: Optional[int] = None
+    booked_weight: Optional[str] = None
+    actual_pieces: Optional[int] = None
+    actual_weight: Optional[str] = None
+    discrepancy_summary: Optional[str] = None
+    claim_amount: Optional[float] = None
+    approved_amount: Optional[float] = None
+    currency: Optional[str] = None
+    airline_claim_ref: Optional[str] = None
+    credit_note_no: Optional[str] = None
+    airline_email: Optional[str] = None
+    client_email: Optional[str] = None
+    airline_response_text: Optional[str] = None
+    airline_outcome: Optional[str] = None
+    client_draft_subject: Optional[str] = None
+    client_draft_body: Optional[str] = None
+    airline_draft_subject: Optional[str] = None
+    airline_draft_body: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ClaimDispatchPayload(BaseModel):
+    target: str = "client"  # "client" or "airline"
+    recipient: Optional[str] = None
+
+
+@app.get("/api/v1/email-intelligence/playbook", tags=["Email Intelligence & Claims"])
+def get_email_intelligence_playbook():
+    """Returns the HN-One operational email playbook & airline claims directory."""
+    return LEARNED_PLAYBOOK
+
+
+@app.post("/api/v1/email-intelligence/draft", tags=["Email Intelligence & Claims"])
+def generate_intelligent_drafts(payload: DraftPackPayload):
+    """Generates HN-One trained Client & Airline email drafts (read-only preview, never auto-sends)."""
+    return email_intelligence.generate_draft_pack(payload.dict())
+
+
+@app.post("/api/v1/email-intelligence/parse-airline-reply", tags=["Email Intelligence & Claims"])
+def parse_airline_reply_endpoint(payload: ParseAirlineReplyPayload):
+    """Parses an airline response to detect claim approval, CRM ref, credit note, or rebooking."""
+    return parse_airline_response(payload.response_text, payload.awb_no or "")
+
+
+@app.post("/api/v1/email-intelligence/classify", tags=["Email Intelligence & Claims"])
+def classify_email_intent_endpoint(payload: ParseAirlineReplyPayload):
+    """Classifies any incoming client or airline email into HN-One operational scenario & edge-case flags."""
+    return classify_message_intent(payload.response_text, payload.awb_no or "")
+
+
+@app.get("/api/v1/claims", tags=["Email Intelligence & Claims"])
+def list_cargo_claims(
+    status: Optional[str] = Query("ALL"),
+    case_type: Optional[str] = Query("ALL"),
+    search: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=500),
+    auto_sync: bool = Query(True),
+):
+    """Lists all cargo claims, delay escalations, and weight/pieces discrepancy cases."""
+    if auto_sync:
+        email_intelligence.sync_cases_from_active_alerts(limit=limit)
+    return email_intelligence.list_claim_cases(status=status, case_type=case_type, search=search, limit=limit)
+
+
+@app.post("/api/v1/claims/auto-sync", tags=["Email Intelligence & Claims"])
+def auto_sync_claims_from_alerts(limit: int = Query(50, ge=1, le=200)):
+    """Automatically creates staged claim/delay/discrepancy cases & drafts from active shipment alerts."""
+    return email_intelligence.sync_cases_from_active_alerts(limit=limit)
+
+
+@app.post("/api/v1/claims", tags=["Email Intelligence & Claims"])
+def create_cargo_claim(payload: ClaimCaseCreatePayload):
+    """Creates a new claim/discrepancy/delay case with pre-generated Client & Airline drafts."""
+    return email_intelligence.create_claim_case(payload.dict())
+
+
+@app.patch("/api/v1/claims/{case_id}", tags=["Email Intelligence & Claims"])
+def update_cargo_claim(case_id: int, payload: ClaimCaseUpdatePayload):
+    """Updates claim status, airline approval/credit note, or edited draft content."""
+    updated = email_intelligence.update_claim_case(case_id, payload.dict(exclude_unset=True))
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Claim case #{case_id} not found")
+    return updated
+
+
+@app.post("/api/v1/claims/{case_id}/dispatch", tags=["Email Intelligence & Claims"])
+def dispatch_cargo_claim_email(case_id: int, payload: ClaimDispatchPayload):
+    """Explicitly dispatches either the client or airline draft for a claim case."""
+    res = email_intelligence.dispatch_case_email(case_id, target=payload.target, override_recipient=payload.recipient)
+    if res.get("status") == "error":
+        raise HTTPException(status_code=404, detail=res.get("message", "Failed to dispatch"))
+    return res
 
 
 # =========================================================================

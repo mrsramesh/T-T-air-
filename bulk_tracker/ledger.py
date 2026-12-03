@@ -261,6 +261,44 @@ class MasterLedgerManager:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_email_hash ON email_notifications(update_hash);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_email_sent_at ON email_notifications(sent_at);")
 
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS cargo_claims_cases (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                awb_clean TEXT NOT NULL,
+                awb_no TEXT NOT NULL,
+                carrier_name TEXT,
+                origin TEXT,
+                destination TEXT,
+                case_type TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'MEDIUM',
+                status TEXT NOT NULL DEFAULT 'OPEN',
+                booked_pieces INTEGER,
+                booked_weight TEXT,
+                actual_pieces INTEGER,
+                actual_weight TEXT,
+                discrepancy_summary TEXT,
+                claim_amount REAL DEFAULT 0.0,
+                approved_amount REAL DEFAULT 0.0,
+                currency TEXT NOT NULL DEFAULT 'INR',
+                airline_claim_ref TEXT,
+                credit_note_no TEXT,
+                airline_email TEXT,
+                client_email TEXT,
+                airline_response_text TEXT,
+                airline_outcome TEXT,
+                client_draft_subject TEXT,
+                client_draft_body TEXT,
+                airline_draft_subject TEXT,
+                airline_draft_body TEXT,
+                notes TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_claims_awb ON cargo_claims_cases(awb_clean);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_claims_status ON cargo_claims_cases(status);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_claims_type ON cargo_claims_cases(case_type);")
+
             self._reconcile_discrepancy_alerts(conn)
             self._reconcile_stuck_alerts(conn)
             conn.commit()
