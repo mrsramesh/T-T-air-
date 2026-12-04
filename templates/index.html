@@ -2248,6 +2248,33 @@
 
             <div class="kpi-grid" id="problemKpiGrid"></div>
 
+            <!-- Per-Airline Data Fetch & Login Problems (Tech Team Action) -->
+            <div class="card" style="margin-bottom:16px;">
+                <div class="card-header" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <div class="card-title">Per-Airline Data Fetch &amp; Login Problems (Tech Team)</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">Airlines where tracking data could not be retrieved (Requires Login / Not Found / UNKNOWN / Blocked / Timeout).</div>
+                    </div>
+                    <span id="carrierFetchCountBadge" class="badge badge-rose">0 Carriers Affected</span>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>AIRLINE / PREFIX</th>
+                                <th>FAILING AWBS</th>
+                                <th>DETECTED FAILURE REASON</th>
+                                <th>AFFECTED AWBS (CLICK TO INSPECT)</th>
+                                <th>LAST ATTEMPT</th>
+                            </tr>
+                        </thead>
+                        <tbody id="carrierFetchProblemsTbody">
+                            <tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-muted);">Scanning airline fetch diagnostics...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
             <div class="card">
                 <div class="filter-bar">
                     <select id="problemCategoryFilter" class="select filter-select" onchange="renderProblemsList()">
@@ -3982,9 +4009,11 @@
                     <div class="kpi-card"><div class="kpi-label">Total Problems</div><div class="kpi-value">${s.total ?? 0}</div></div>
                     <div class="kpi-card"><div class="kpi-label">Critical (P0)</div><div class="kpi-value" style="color:var(--rose)">${s.p0_critical ?? 0}</div></div>
                     <div class="kpi-card"><div class="kpi-label">High (P1)</div><div class="kpi-value" style="color:var(--amber)">${s.p1_high ?? 0}</div></div>
-                    <div class="kpi-card"><div class="kpi-label">Medium (P2)</div><div class="kpi-value" style="color:var(--sky)">${s.p2_medium ?? 0}</div></div>
+                    <div class="kpi-card"><div class="kpi-label">Carrier Fetch Issues</div><div class="kpi-value" style="color:var(--rose)">${s.carrier_fetch_count ?? 0}</div></div>
                     <div class="kpi-card"><div class="kpi-label">Live Runtime</div><div class="kpi-value">${s.runtime_count ?? 0}</div></div>
                 `;
+
+                renderCarrierFetchProblems(data.carrier_fetch_problems || []);
 
                 const badge = document.getElementById('navProblemBadge');
                 if ((s.total || 0) > 0) {
@@ -3995,6 +4024,36 @@
             } catch (err) {
                 showToast('Failed to load system problems.');
             }
+        }
+
+        function renderCarrierFetchProblems(items) {
+            const tbody = document.getElementById('carrierFetchProblemsTbody');
+            const cBadge = document.getElementById('carrierFetchCountBadge');
+            if (cBadge) {
+                cBadge.textContent = `${items.length} Carrier${items.length === 1 ? '' : 's'} Affected`;
+                cBadge.className = `badge ${items.length > 0 ? 'badge-rose' : 'badge-emerald'}`;
+            }
+            if (!tbody) return;
+            if (!items.length) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--emerald);">All airline scrapers are fetching data cleanly — 0 fetch/login failures.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = items.map(c => {
+                const sevCls = c.severity === 'P0' ? 'badge-rose' : 'badge-amber';
+                const awbPills = (c.awbs || []).slice(0, 6).map(a =>
+                    `<button class="btn btn-secondary btn-sm mono" style="padding:2px 7px; font-size:11px; margin:2px;" title="${escHtml(a.detail || '')}" onclick="inspectAlertAwb('${escHtml(a.awb_no)}')">${escHtml(a.awb_no)}</button>`
+                ).join('');
+                const moreCount = (c.failing_count || 0) > 6 ? `<span style="font-size:11px; color:var(--text-muted); margin-left:4px;">+${c.failing_count - 6} more</span>` : '';
+                return `
+                    <tr>
+                        <td><strong>${escHtml(c.carrier_name)}</strong> <span class="mono" style="color:var(--text-muted);">(${escHtml(c.iata_prefix)})</span></td>
+                        <td><span class="badge ${sevCls}">${c.failing_count} AWB</span></td>
+                        <td style="color:var(--text-primary); font-size:12.5px;">${escHtml(c.reason)}</td>
+                        <td><div style="display:flex; flex-wrap:wrap; align-items:center;">${awbPills}${moreCount}</div></td>
+                        <td class="mono" style="font-size:11.5px; color:var(--text-muted);">${escHtml(c.last_updated_at || '---')}</td>
+                    </tr>
+                `;
+            }).join('');
         }
 
         function renderProblemsList() {
@@ -4610,7 +4669,13 @@
                 return;
             }
             wrap.classList.remove('hidden');
-            wrap.innerHTML = activeAlertsCache.map(a => {
+            const headerBar = `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 12px; margin-bottom:6px; background:rgba(15,23,42,0.55); border:1px solid var(--border-subtle); border-radius:var(--radius-sm);">
+                    <span style="font-size:12px; font-weight:700; color:var(--text-secondary);">Active Airline &amp; Claim Alerts (${activeAlertsCache.length})</span>
+                    <button class="btn btn-secondary btn-sm" onclick="dismissAllAlerts()">Clear All (${activeAlertsCache.length})</button>
+                </div>
+            `;
+            wrap.innerHTML = headerBar + activeAlertsCache.map(a => {
                 const isClaim = a.alert_type === 'CARGO_DISCREPANCY';
                 const d = a.details || {};
                 const isUnusualDelay = !isClaim && (a.severity === 'CRITICAL' || d.is_unusual_delay);
@@ -4652,6 +4717,19 @@
                     showToast('Alert dismissed.');
                 }
             } catch (e) {}
+        }
+
+        async function dismissAllAlerts() {
+            try {
+                const res = await fetch('/api/v1/alerts/dismiss-all', { method: 'POST' });
+                if (res.ok) {
+                    activeAlertsCache = [];
+                    renderGlobalAlertBanner();
+                    showToast('All top banner alerts cleared', 'success');
+                }
+            } catch (e) {
+                showToast('Failed to clear alerts: ' + e.message, 'error');
+            }
         }
 
         async function inspectAlertAwb(awbNo) {

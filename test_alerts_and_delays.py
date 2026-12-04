@@ -179,15 +179,25 @@ def test_per_state_sla_and_critical_realert():
     with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
         ledger = MasterLedgerManager(Path(tmp.name))
 
-        # BOOKED at 30h is normal (SLA warn is 48h) -> should NOT trigger delay
+        # 1. BOOKED (pre-handover, not under airline custody) must NEVER trigger airline delay alert
         ledger.upsert_record(_make_record(awb="932-78989514", status="BOOKED", loc="DEL"))
-        ts_30h = (datetime.now() - timedelta(hours=30)).strftime("%Y-%m-%d %H:%M:%S")
+        ts_120h = (datetime.now() - timedelta(hours=120)).strftime("%Y-%m-%d %H:%M:%S")
         with ledger._get_connection() as conn:
-            conn.execute("UPDATE master_awb_ledger SET status_changed_at = ? WHERE awb_clean = '93278989514'", (ts_30h,))
+            conn.execute("UPDATE master_awb_ledger SET status_changed_at = ? WHERE awb_clean = '93278989514'", (ts_120h,))
             conn.commit()
         assert ledger.get_active_alerts()["delayed_24h_count"] == 0
+        assert ledger.get_active_alerts()["persistent_count"] == 0
 
-        # ARRIVED at 30h triggers WARNING (SLA warn 24h, critical 72h), then dismiss it
+        # 2. If status came in as BOOKED/IN_TRANSIT but latest_activity says DLV - Delivered to the Consignee,
+        #    it must auto-promote to DELIVERED and never trigger delay
+        rec_dlv = _make_record(awb="176-69448175", status="BOOKED", loc="DXB")
+        rec_dlv.latest_activity = "DLV - Delivered to the Consignee"
+        ledger.upsert_record(rec_dlv)
+        saved = ledger.get_record_by_awb("17669448175")
+        assert saved["status"] == "DELIVERED"
+
+        # 3. ARRIVED at 30h triggers WARNING (SLA warn 24h, critical 72h), then dismiss it
+        ts_30h = (datetime.now() - timedelta(hours=30)).strftime("%Y-%m-%d %H:%M:%S")
         ledger.upsert_record(_make_record(awb="077-59068973", status="ARRIVED", loc="LON"))
         with ledger._get_connection() as conn:
             conn.execute("UPDATE master_awb_ledger SET status_changed_at = ? WHERE awb_clean = '07759068973'", (ts_30h,))
@@ -198,7 +208,7 @@ def test_per_state_sla_and_critical_realert():
         ledger.dismiss_alert(a1["alerts"][0]["id"])
         assert ledger.get_active_alerts()["total"] == 0
 
-        # When ARRIVED crosses 72h+ (e.g. 90h), it MUST escalate to CRITICAL & re-alert
+        # 4. When ARRIVED crosses 72h+ (e.g. 90h), it MUST escalate to CRITICAL & re-alert
         ts_90h = (datetime.now() - timedelta(hours=90)).strftime("%Y-%m-%d %H:%M:%S")
         with ledger._get_connection() as conn:
             conn.execute("UPDATE master_awb_ledger SET status_changed_at = ? WHERE awb_clean = '07759068973'", (ts_90h,))
@@ -208,5 +218,10 @@ def test_per_state_sla_and_critical_realert():
         assert a2["alerts"][0]["severity"] == "CRITICAL"
         assert a2["alerts"][0]["details"]["is_unusual_delay"] is True
         assert "Contact airline" in a2["alerts"][0]["title"]
+
+        # 5. dismiss_all_alerts clears all top-banner alerts in one call
+        cleared = ledger.dismiss_all_alerts()
+        assert cleared >= 1
+        assert ledger.get_active_alerts()["total"] == 0
 
 

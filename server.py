@@ -1188,6 +1188,13 @@ def get_active_shipment_alerts():
     }
 
 
+@app.post("/api/v1/alerts/dismiss-all", tags=["Alerts & Notifications"])
+def dismiss_all_shipment_alerts():
+    """Dismisses all active top-banner shipment alerts in a single click."""
+    count = master_ledger.dismiss_all_alerts()
+    return {"status": "success", "dismissed_count": count}
+
+
 @app.post("/api/v1/alerts/{alert_id}/dismiss", tags=["Alerts & Notifications"])
 def dismiss_shipment_alert(alert_id: int):
     """Manually dismisses a persistent shipment alert banner item."""
@@ -1276,6 +1283,21 @@ def get_system_problems():
             "affected": "data/master_cargo_ledger.db (Table 3)",
             "description": f"There are currently {unreachable_cnt} AWB records marked UNREACHABLE, ERROR, NOT_FOUND, or SKIPPED (unsupported airline prefix).",
             "mitigation": "Inspect Table 3 in Auto Track or Masterdata -> Unreachable, verify airline prefix support, and click Retry for transient errors.",
+        })
+
+    # 3b. Per-Airline Data Fetch / Login / Parser Failures (Tech Team Diagnostics)
+    carrier_fetch_problems = master_ledger.get_carrier_fetch_problems()
+    for cfp in carrier_fetch_problems:
+        sample_awbs = ", ".join(a["awb_no"] for a in cfp["awbs"][:5] if a.get("awb_no"))
+        problems.append({
+            "id": f"RUNTIME-FETCH-{cfp['iata_prefix']}",
+            "title": f"Data Fetch Failure: {cfp['carrier_name']} ({cfp['failing_count']} AWB)",
+            "severity": cfp["severity"],
+            "category": "runtime",
+            "status": "FETCH_FAILING",
+            "affected": f"{cfp['carrier_name']} ({cfp['iata_prefix']}) · AWBs: {sample_awbs}",
+            "description": f"System could not fetch clean tracking data for {cfp['failing_count']} AWB(s). Primary reason: {cfp['reason']}.",
+            "mitigation": "Tech team: inspect carrier scraper/login/session for these AWBs in the Per-Airline Fetch Diagnostics table below.",
         })
 
     # 4. AutoPilot Last Error
@@ -1389,11 +1411,13 @@ def get_system_problems():
         "p2_medium": sum(1 for p in problems if p["severity"] == "P2"),
         "runtime_count": sum(1 for p in problems if p["category"] == "runtime"),
         "architecture_count": sum(1 for p in problems if p["category"] == "architecture"),
+        "carrier_fetch_count": len(carrier_fetch_problems),
     }
 
     return {
         "status": "success",
         "summary": summary,
+        "carrier_fetch_problems": carrier_fetch_problems,
         "problems": problems,
         "live_diagnostics": {
             "proxy": proxy_st,

@@ -5,6 +5,7 @@ Provides automatic upserting, rich Excel/CSV export, and statistics.
 """
 
 import json
+import re
 import sqlite3
 import io
 import csv
@@ -47,10 +48,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "master_cargo_ledger.db"
 
 
-# Standard Air-Cargo SLA thresholds per shipment state:
+# Standard Air-Cargo SLA thresholds per shipment state (ONLY states under airline custody):
 # status -> (warning_hours, critical_unusual_hours, human_label)
+# Note: BOOKED (pre-handover) and DELIVERED (completed) are excluded from airline delay alerts.
 STATE_SLA_HOURS: Dict[str, tuple] = {
-    "BOOKED": (48.0, 72.0, "Awaiting Handover / Flight Uplift"),
     "ACCEPTED": (24.0, 48.0, "Accepted at Origin Terminal"),
     "MANIFESTED": (24.0, 48.0, "Manifested for Uplift"),
     "DEPARTED": (24.0, 48.0, "Departed / Awaiting Transit or Arrival Scan"),
@@ -61,10 +62,23 @@ STATE_SLA_HOURS: Dict[str, tuple] = {
     "OUT_FOR_DELIVERY": (12.0, 24.0, "Out for Delivery"),
 }
 DEFAULT_STATE_SLA = (24.0, 48.0, "Active Shipment State")
+NON_CUSTODY_OR_TERMINAL_STATES = ("DELIVERED", "BOOKED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING")
 
 
 def get_state_sla(status: str) -> tuple:
     return STATE_SLA_HOURS.get((status or "").strip().upper(), DEFAULT_STATE_SLA)
+
+
+def is_effectively_delivered(status: Optional[str], latest_activity: Optional[str] = None, status_detail: Optional[str] = None) -> bool:
+    """Detects delivered shipments even if a carrier parser left status as BOOKED/IN_TRANSIT."""
+    if (status or "").strip().upper() == "DELIVERED":
+        return True
+    combined = f"{latest_activity or ''} {status_detail or ''}".upper()
+    if any(tok in combined for tok in ("DLV -", "DLV:", "DELIVERED TO THE CONSIGNEE", "DELIVERED TO CONSIGNEE", "DELIVERED AT", "POD -")):
+        return True
+    if re.search(r"\bDLV\b", combined) and "DELIVER" in combined:
+        return True
+    return False
 
 
 class MasterLedgerManager:
@@ -670,11 +684,12 @@ class MasterLedgerManager:
         - The shipment has already moved to a newer status than the alert recorded
         - The shipment's current status_changed_at is less than 24h old
         """
-        excluded = {"DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"}
+        excluded = set(NON_CUSTODY_OR_TERMINAL_STATES)
         now_dt = datetime.now()
         rows = conn.execute("""
             SELECT a.id, a.awb_clean, a.details_json,
-                   m.status AS current_status, m.status_changed_at, m.first_tracked_at
+                   m.status AS current_status, m.latest_activity, m.status_detail,
+                   m.status_changed_at, m.first_tracked_at
             FROM shipment_alerts a
             LEFT JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
             WHERE a.alert_type = 'STUCK_24H'
@@ -682,6 +697,11 @@ class MasterLedgerManager:
 
         for row in rows:
             cur_status = (row["current_status"] or "").strip().upper()
+            if is_effectively_delivered(cur_status, row["latest_activity"], row["status_detail"]):
+                if cur_status != "DELIVERED":
+                    conn.execute("UPDATE master_awb_ledger SET status = 'DELIVERED', is_delayed_24h = 0 WHERE awb_clean = ?", (row["awb_clean"],))
+                conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
+                continue
             if not cur_status or cur_status in excluded:
                 conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (row["id"],))
                 conn.execute("UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?", (row["awb_clean"],))
@@ -785,6 +805,7 @@ class MasterLedgerManager:
                 FROM shipment_alerts a
                 INNER JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
                 WHERE UPPER(COALESCE(m.status, '')) NOT IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                  AND NOT (a.alert_type = 'STUCK_24H' AND UPPER(COALESCE(m.status, '')) = 'BOOKED')
                   AND a.id IN (
                       SELECT MAX(id) FROM shipment_alerts GROUP BY awb_clean, alert_type
                   )
@@ -821,22 +842,118 @@ class MasterLedgerManager:
             return cur.rowcount > 0
 
     @sqlite_retry()
+    def dismiss_all_alerts(self) -> int:
+        """Dismisses all currently active top-banner alerts in a single operation."""
+        now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                "UPDATE shipment_alerts SET is_dismissed = 1, dismissed_at = ?, updated_at = ? WHERE is_dismissed = 0",
+                (now_iso, now_iso),
+            )
+            conn.commit()
+            return cur.rowcount
+
+    @sqlite_retry()
+    def get_carrier_fetch_problems(self) -> List[Dict[str, Any]]:
+        """
+        Detects and groups all per-airline data-fetch, login-required, parser-UNKNOWN,
+        or portal-block failures across master_awb_ledger for the Tech Team Problem tab.
+        """
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT awb_clean, awb_no, iata_prefix, carrier_name, status,
+                       status_detail, latest_activity, last_updated_at
+                FROM master_awb_ledger
+                WHERE UPPER(status) IN ('ERROR', 'UNREACHABLE', 'NOT_FOUND')
+                   OR UPPER(COALESCE(latest_activity, '')) LIKE '%UNKNOWN%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%REQUIRES LOGIN%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%NOT BEEN FOUND%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%CAPTCHA%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%BLOCKED%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%TIMED OUT%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%TIMEOUT%'
+                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%FAILED%'
+                ORDER BY last_updated_at DESC
+                """
+            ).fetchall()
+
+        grouped: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            d = dict(r)
+            prefix = (d.get("iata_prefix") or (d.get("awb_clean") or "")[:3] or "UNK").strip()
+            carrier = (d.get("carrier_name") or f"Carrier {prefix}").strip()
+            combined = f"{d.get('status') or ''} {d.get('latest_activity') or ''} {d.get('status_detail') or ''}".upper()
+
+            if "REQUIRES LOGIN" in combined or "NOT BEEN FOUND" in combined or d.get("status") == "NOT_FOUND":
+                reason = "Login Required / AWB Not Found on Portal"
+                severity = "P0"
+            elif "CAPTCHA" in combined or "BLOCKED" in combined or "403" in combined:
+                reason = "Anti-Bot / Captcha / IP Blocked"
+                severity = "P0"
+            elif "UNKNOWN" in combined:
+                reason = "Parser Returned UNKNOWN Status (Portal UI/Auth Issue)"
+                severity = "P1"
+            elif "TIMEOUT" in combined or "TIMED OUT" in combined or d.get("status") == "UNREACHABLE":
+                reason = "Portal Unreachable / Timeout"
+                severity = "P1"
+            else:
+                reason = "Scraper Fetch Error"
+                severity = "P1"
+
+            key = f"{prefix}:{carrier}"
+            if key not in grouped:
+                grouped[key] = {
+                    "iata_prefix": prefix,
+                    "carrier_name": carrier,
+                    "severity": severity,
+                    "reason": reason,
+                    "failing_count": 0,
+                    "last_updated_at": d.get("last_updated_at") or "",
+                    "awbs": [],
+                }
+            g = grouped[key]
+            g["failing_count"] += 1
+            if severity == "P0":
+                g["severity"] = "P0"
+            if (d.get("last_updated_at") or "") > g["last_updated_at"]:
+                g["last_updated_at"] = d.get("last_updated_at") or ""
+            if len(g["awbs"]) < 15:
+                g["awbs"].append({
+                    "awb_no": d.get("awb_no"),
+                    "status": d.get("status"),
+                    "detail": d.get("latest_activity") or d.get("status_detail") or reason,
+                    "last_updated_at": d.get("last_updated_at"),
+                })
+
+        return sorted(grouped.values(), key=lambda x: (0 if x["severity"] == "P0" else 1, -x["failing_count"]))
+
+    @sqlite_retry()
     def evaluate_stagnant_shipments(self, threshold_hours: float = 24.0) -> int:
-        """Flags active non-delivered shipments whose status has not changed for >= 24 hours."""
+        """Flags active airline-custody shipments (excluding BOOKED & DELIVERED) stagnant past SLA."""
         now_dt = datetime.now()
         now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-        excluded = ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING")
         flagged = 0
         with self._get_connection() as conn:
             rows = conn.execute(
                 """
-                SELECT awb_clean, awb_no, carrier_name, status, latest_location, latest_activity,
+                SELECT awb_clean, awb_no, carrier_name, status, status_detail, latest_location, latest_activity,
                        flight_code, source, destination, first_tracked_at, status_changed_at, is_delayed_24h
                 FROM master_awb_ledger
-                WHERE UPPER(status) NOT IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                WHERE UPPER(status) NOT IN ('DELIVERED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                 """
             ).fetchall()
             for r in rows:
+                if is_effectively_delivered(r["status"], r["latest_activity"], r["status_detail"]):
+                    conn.execute(
+                        "UPDATE master_awb_ledger SET status = 'DELIVERED', is_delayed_24h = 0 WHERE awb_clean = ?",
+                        (r["awb_clean"],),
+                    )
+                    conn.execute(
+                        "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
+                        (r["awb_clean"],),
+                    )
+                    continue
                 ref_ts = r["status_changed_at"] or r["first_tracked_at"]
                 if not ref_ts:
                     continue
@@ -896,13 +1013,13 @@ class MasterLedgerManager:
                         "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
                         (r["awb_clean"],),
                     )
-            # Clean up any STUCK_24H alerts for shipments now in excluded/terminal states
+            # Clean up any STUCK_24H alerts for shipments now in BOOKED or excluded/terminal states
             conn.execute("""
                 DELETE FROM shipment_alerts
                 WHERE alert_type = 'STUCK_24H'
                   AND awb_clean IN (
                       SELECT awb_clean FROM master_awb_ledger
-                      WHERE UPPER(status) IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                      WHERE UPPER(status) IN ('DELIVERED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                   )
             """)
             conn.commit()
@@ -938,6 +1055,10 @@ class MasterLedgerManager:
         source = record.origin or "---"
         dest = record.destination or "---"
         latest_act = record.latest_activity or record.status_detail or "---"
+        if is_effectively_delivered(record.status, latest_act, record.status_detail):
+            record.status = "DELIVERED"
+        elif "DELIVERY ORDER READY" in (latest_act or "").upper() and (record.status or "").upper() in ("IN_TRANSIT", "ARRIVED", "BOOKED"):
+            record.status = "NOTIFIED"
         raw_json_str = json.dumps(record.raw_data or {}) if record.raw_data else None
         new_loc = record.latest_location or dest
 
