@@ -62,7 +62,10 @@ STATE_SLA_HOURS: Dict[str, tuple] = {
     "OUT_FOR_DELIVERY": (12.0, 24.0, "Out for Delivery"),
 }
 DEFAULT_STATE_SLA = (24.0, 48.0, "Active Shipment State")
-NON_CUSTODY_OR_TERMINAL_STATES = ("DELIVERED", "BOOKED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING")
+NON_CUSTODY_OR_TERMINAL_STATES = ("DELIVERED", "CANCELLED", "BOOKED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING")
+# Shipments that have already arrived at destination (ARRIVED / NOTIFIED) are consignee/pickup responsibility,
+# not airline in-transit delays — tracked separately under "Arrived (DLV Missing)".
+DELAY_EXCLUDED_STATES = ("DELIVERED", "CANCELLED", "ARRIVED", "NOTIFIED", "BOOKED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING")
 
 
 def get_state_sla(status: str) -> tuple:
@@ -684,7 +687,7 @@ class MasterLedgerManager:
         - The shipment has already moved to a newer status than the alert recorded
         - The shipment's current status_changed_at is less than 24h old
         """
-        excluded = set(NON_CUSTODY_OR_TERMINAL_STATES)
+        excluded = set(DELAY_EXCLUDED_STATES)
         now_dt = datetime.now()
         rows = conn.execute("""
             SELECT a.id, a.awb_clean, a.details_json,
@@ -804,8 +807,8 @@ class MasterLedgerManager:
                 SELECT a.*, m.status AS current_status, m.source AS origin, m.destination AS destination
                 FROM shipment_alerts a
                 INNER JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
-                WHERE UPPER(COALESCE(m.status, '')) NOT IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
-                  AND NOT (a.alert_type = 'STUCK_24H' AND UPPER(COALESCE(m.status, '')) = 'BOOKED')
+                WHERE UPPER(COALESCE(m.status, '')) NOT IN ('DELIVERED', 'CANCELLED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                  AND NOT (a.alert_type = 'STUCK_24H' AND UPPER(COALESCE(m.status, '')) IN ('BOOKED', 'ARRIVED', 'NOTIFIED'))
                   AND a.id IN (
                       SELECT MAX(id) FROM shipment_alerts GROUP BY awb_clean, alert_type
                   )
@@ -828,6 +831,94 @@ class MasterLedgerManager:
                 "persistent_count": len(persistent_alerts),
                 "persistent_alerts": persistent_alerts,
             }
+
+    @sqlite_retry()
+    def delete_alert(self, alert_id: int) -> bool:
+        """
+        Deletes an alert from shipment_alerts and clears the corresponding flag on master_awb_ledger.
+        If the underlying issue (e.g. 24h+ in-transit delay or cargo loss) still exists on the next
+        tracking cycle, evaluate_stagnant_shipments() / upsert_record() will automatically re-create it.
+        """
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT awb_clean, alert_type FROM shipment_alerts WHERE id = ?",
+                (alert_id,),
+            ).fetchone()
+            if not row:
+                return False
+            awb_clean = row["awb_clean"]
+            alert_type = row["alert_type"]
+            cur = conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (alert_id,))
+            if awb_clean:
+                if alert_type == "STUCK_24H":
+                    rem = conn.execute(
+                        "SELECT COUNT(*) FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
+                        (awb_clean,),
+                    ).fetchone()[0]
+                    if rem == 0:
+                        conn.execute(
+                            "UPDATE master_awb_ledger SET is_delayed_24h = 0 WHERE awb_clean = ?",
+                            (awb_clean,),
+                        )
+                elif alert_type == "CARGO_DISCREPANCY":
+                    rem = conn.execute(
+                        "SELECT COUNT(*) FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'CARGO_DISCREPANCY'",
+                        (awb_clean,),
+                    ).fetchone()[0]
+                    if rem == 0:
+                        conn.execute(
+                            "UPDATE master_awb_ledger SET discrepancy_flag = 0 WHERE awb_clean = ?",
+                            (awb_clean,),
+                        )
+            conn.commit()
+            return cur.rowcount > 0
+
+    @sqlite_retry()
+    def cancel_shipment(self, awb_no_or_clean: str, reason: str = "Cancelled before airport handover") -> bool:
+        """Marks a shipment as CANCELLED so auto-trackers & sheet syncs skip it permanently."""
+        clean_key = self._clean_awb_key(awb_no_or_clean)
+        if not clean_key:
+            return False
+        now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                """
+                UPDATE master_awb_ledger
+                SET status = 'CANCELLED',
+                    status_detail = ?,
+                    latest_activity = ?,
+                    is_delayed_24h = 0,
+                    discrepancy_flag = 0,
+                    last_updated_at = ?
+                WHERE awb_clean = ?
+                """,
+                (reason, reason, now_iso, clean_key),
+            )
+            conn.execute("DELETE FROM shipment_alerts WHERE awb_clean = ?", (clean_key,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    @sqlite_retry()
+    def reactivate_shipment(self, awb_no_or_clean: str) -> bool:
+        """Re-activates a CANCELLED shipment back to PENDING so it can be tracked again."""
+        clean_key = self._clean_awb_key(awb_no_or_clean)
+        if not clean_key:
+            return False
+        now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                """
+                UPDATE master_awb_ledger
+                SET status = 'PENDING',
+                    status_detail = 'Re-activated for tracking',
+                    unreachable_reason = NULL,
+                    last_updated_at = ?
+                WHERE awb_clean = ?
+                """,
+                (now_iso, clean_key),
+            )
+            conn.commit()
+            return cur.rowcount > 0
 
     @sqlite_retry()
     def dismiss_alert(self, alert_id: int) -> bool:
@@ -940,7 +1031,7 @@ class MasterLedgerManager:
                 SELECT awb_clean, awb_no, carrier_name, status, status_detail, latest_location, latest_activity,
                        flight_code, source, destination, first_tracked_at, status_changed_at, is_delayed_24h
                 FROM master_awb_ledger
-                WHERE UPPER(status) NOT IN ('DELIVERED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                WHERE UPPER(status) NOT IN ('DELIVERED', 'CANCELLED', 'ARRIVED', 'NOTIFIED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                 """
             ).fetchall()
             for r in rows:
@@ -1013,14 +1104,20 @@ class MasterLedgerManager:
                         "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
                         (r["awb_clean"],),
                     )
-            # Clean up any STUCK_24H alerts for shipments now in BOOKED or excluded/terminal states
+            # Clean up any STUCK_24H alerts & is_delayed_24h flags for shipments in ARRIVED/NOTIFIED/BOOKED/CANCELLED/terminal states
             conn.execute("""
                 DELETE FROM shipment_alerts
                 WHERE alert_type = 'STUCK_24H'
                   AND awb_clean IN (
                       SELECT awb_clean FROM master_awb_ledger
-                      WHERE UPPER(status) IN ('DELIVERED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                      WHERE UPPER(status) IN ('DELIVERED', 'CANCELLED', 'ARRIVED', 'NOTIFIED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                   )
+            """)
+            conn.execute("""
+                UPDATE master_awb_ledger
+                SET is_delayed_24h = 0
+                WHERE is_delayed_24h != 0
+                  AND UPPER(status) IN ('DELIVERED', 'CANCELLED', 'ARRIVED', 'NOTIFIED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
             """)
             conn.commit()
         return flagged
@@ -1162,7 +1259,7 @@ class MasterLedgerManager:
                     )
                 else:
                     status_changed_at = prev_changed_at
-                    if new_status in ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"):
+                    if new_status in ("DELIVERED", "ARRIVED", "NOTIFIED", "BOOKED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND", "PENDING"):
                         is_delayed_24h = 0
                         conn.execute(
                             "DELETE FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
@@ -1454,7 +1551,27 @@ class MasterLedgerManager:
 
         with self._get_connection() as conn:
             cur = conn.execute(query, params)
-            return [dict(r) for r in cur.fetchall()]
+            records = [dict(r) for r in cur.fetchall()]
+            if records:
+                try:
+                    t_rows = conn.execute(
+                        """
+                        SELECT awb_clean, COUNT(*) AS email_count, MAX(thread_id) AS email_thread_id
+                        FROM email_notifications
+                        WHERE awb_clean IS NOT NULL
+                        GROUP BY awb_clean
+                        """
+                    ).fetchall()
+                    thread_map = {tr["awb_clean"]: (tr["email_count"], tr["email_thread_id"]) for tr in t_rows}
+                    for rec in records:
+                        cnt, tid = thread_map.get(rec.get("awb_clean"), (0, None))
+                        rec["email_count"] = cnt
+                        rec["email_thread_id"] = tid
+                except Exception:
+                    for rec in records:
+                        rec.setdefault("email_count", 0)
+                        rec.setdefault("email_thread_id", None)
+            return records
 
     def get_active_shipments(self, limit: int = 5000) -> List[Dict[str, Any]]:
         """Returns shipments currently on the way (status != DELIVERED)."""
@@ -2087,23 +2204,23 @@ class MasterLedgerManager:
 
         active_queue = [
             r for r in filtered
-            if (r.get("status") or "").upper() not in ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
+            if (r.get("status") or "").upper() not in ("DELIVERED", "CANCELLED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
         ]
         delivered_report = [r for r in filtered if (r.get("status") or "").upper() == "DELIVERED"]
         unreachable_list = [
             r for r in filtered
-            if (r.get("status") or "").upper() in ("SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
+            if (r.get("status") or "").upper() in ("CANCELLED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
         ]
 
         # Unfiltered KPI totals across the whole system
         all_active = [
             r for r in all_records
-            if (r.get("status") or "").upper() not in ("DELIVERED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
+            if (r.get("status") or "").upper() not in ("DELIVERED", "CANCELLED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
         ]
         all_delivered = [r for r in all_records if (r.get("status") or "").upper() == "DELIVERED"]
         all_unreachable = [
             r for r in all_records
-            if (r.get("status") or "").upper() in ("SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
+            if (r.get("status") or "").upper() in ("CANCELLED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
         ]
 
         added_from_sheets_today = sum(

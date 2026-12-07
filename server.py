@@ -753,6 +753,24 @@ def export_ledger_csv(
     )
 
 
+@app.post("/api/v1/ledger/{awb}/cancel", tags=["Master Ledger"])
+def cancel_shipment_record(awb: str, reason: str = Query("Cancelled before airport handover")):
+    """Marks a shipment as CANCELLED so auto-trackers and sheet syncs skip it permanently."""
+    ok = master_ledger.cancel_shipment(awb, reason=reason)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Shipment '{awb}' not found")
+    return {"status": "success", "awb": awb, "new_status": "CANCELLED"}
+
+
+@app.post("/api/v1/ledger/{awb}/reactivate", tags=["Master Ledger"])
+def reactivate_shipment_record(awb: str):
+    """Re-activates a CANCELLED shipment back to PENDING for tracking."""
+    ok = master_ledger.reactivate_shipment(awb)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Shipment '{awb}' not found")
+    return {"status": "success", "awb": awb, "new_status": "PENDING"}
+
+
 # =========================================================================
 # Google Sheets Auto-Sync & Lifecycle Tracking Endpoints
 # =========================================================================
@@ -1202,6 +1220,18 @@ def dismiss_shipment_alert(alert_id: int):
     if not ok:
         raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
     return {"status": "success", "dismissed_id": alert_id}
+
+
+@app.delete("/api/v1/alerts/{alert_id}", tags=["Alerts & Notifications"])
+def delete_shipment_alert(alert_id: int):
+    """
+    Deletes an alert from shipment_alerts and clears its ledger flag.
+    If the underlying issue persists on the next tracking cycle, it will automatically re-appear.
+    """
+    ok = master_ledger.delete_alert(alert_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
+    return {"status": "success", "deleted_id": alert_id}
 
 
 @app.get("/api/v1/system/problems", tags=["System Diagnostics"])

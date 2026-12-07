@@ -29,13 +29,13 @@ BANNER_IMAGE_PATH = PROJECT_ROOT / "static" / "images" / "hnone_banner.jpg"
 
 DEFAULT_TEMPLATES = {
     "greeting": "Dear Sir/Ma’am,\n\nGreetings From HN-One,",
-    "departed": "Kindly note the shipment has departed from {origin}{flight_inline}.",
-    "arrived": "Kindly note that the shipment has arrived at the {destination} destination.",
-    "notified": "Kindly note that the shipment has notified at the {destination} destination.",
-    "delivered": "Kindly note that the shipment was delivered (DLV) at the {destination} destination.",
+    "departed": "Kindly note that shipment {flight_prefix}has departed from {event_location}{date_inline}.",
+    "arrived": "Please note that shipment {flight_prefix}arrived at the {event_location} destination{date_inline}.",
+    "notified": "Kindly note that the shipment has notified at the {event_location} destination{date_inline}.",
+    "delivered": "Kindly note that the shipment was delivered (DLV) at the {event_location} destination{date_inline}.",
     "flight_schedule": "Please find the tentative flight schedule below for your reference:",
     "discrepancy": "Important Notice: A cargo quantity/weight discrepancy was reported by {carrier} for AWB {awb}: {discrepancy}.",
-    "status_update": "Kindly note the latest update for AWB {awb} ({origin} -> {destination}): {latest_activity} (Status: {status}).",
+    "status_update": "Kindly note the latest update for AWB {awb} ({origin} -> {destination}): {clean_activity}{date_inline}.",
     "closing": "Thanks & Best Regards",
 }
 
@@ -141,39 +141,104 @@ class EmailNotificationService:
             return code or name
         return str(val or "").strip()
 
-    def _format_flight_schedule_text(self, record: UnifiedTrackingRecord) -> str:
-        """Extracts and formats flight schedule lines from record flights or flight_details."""
-        flights = []
+    @staticmethod
+    def _parse_dt_any(val: Any) -> Optional[datetime]:
+        s = str(val or "").strip()
+        if not s:
+            return None
+        # Strip timezone suffix like +05:30 or -04:00 or Z for local wall-clock formatting
+        s_clean = re.sub(r"([+-]\d{2}:\d{2}|Z)$", "", s).strip()
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d-%b-%Y %H:%M", "%d-%b-%Y", "%d %b %Y"):
+            try:
+                return datetime.strptime(s_clean[:19], fmt)
+            except Exception:
+                continue
+        return None
+
+    @classmethod
+    def _format_human_date(cls, dt: Optional[datetime], upper_month: bool = False) -> str:
+        if not dt:
+            return ""
+        mon = dt.strftime("%b").upper() if upper_month else dt.strftime("%b")
+        return f"{dt.day} {mon} {dt.year}"
+
+    def _extract_structured_flights(self, record: UnifiedTrackingRecord) -> List[Dict[str, Any]]:
+        """Extracts, normalizes, and chronologically sorts flight legs with dates & HH:MM times."""
         raw_flights = (record.raw_data or {}).get("flights") if getattr(record, "raw_data", None) else None
         record_flights = getattr(record, "flights", None) or raw_flights or []
+        structured: List[Dict[str, Any]] = []
 
         if record_flights and isinstance(record_flights, list):
-            for fl in record_flights:
+            for idx, fl in enumerate(record_flights):
                 if isinstance(fl, dict):
                     f_no = str(fl.get("flight_number") or fl.get("flight_no") or "").strip()
-                    f_date = str(fl.get("departure_date") or fl.get("date") or "").strip()
+                    f_date_raw = fl.get("flight_date") or fl.get("departure_date") or fl.get("date") or ""
+                    sched_dep = fl.get("scheduled_departure") or ""
+                    act_dep = fl.get("actual_departure") or ""
+                    sched_arr = fl.get("scheduled_arrival") or ""
+                    act_arr = fl.get("actual_arrival") or ""
                     f_dept = self._extract_airport_code(fl.get("departure_airport") or fl.get("origin") or "")
                     f_arr = self._extract_airport_code(fl.get("arrival_airport") or fl.get("destination") or "")
                 else:
                     f_no = str(getattr(fl, "flight_number", None) or getattr(fl, "flight_no", "") or "").strip()
-                    f_date = str(getattr(fl, "departure_date", "") or getattr(fl, "date", "") or "").strip()
+                    f_date_raw = getattr(fl, "flight_date", "") or getattr(fl, "departure_date", "") or getattr(fl, "date", "") or ""
+                    sched_dep = getattr(fl, "scheduled_departure", "") or ""
+                    act_dep = getattr(fl, "actual_departure", "") or ""
+                    sched_arr = getattr(fl, "scheduled_arrival", "") or ""
+                    act_arr = getattr(fl, "actual_arrival", "") or ""
                     f_dept = self._extract_airport_code(getattr(fl, "departure_airport", "") or getattr(fl, "origin", ""))
                     f_arr = self._extract_airport_code(getattr(fl, "arrival_airport", "") or getattr(fl, "destination", ""))
-                if f_no:
-                    route = f"{f_dept} - {f_arr}".strip(" -")
-                    parts = [p for p in (f_no, f_date, route) if p]
-                    flights.append(" ".join(parts))
+
+                if not f_no:
+                    continue
+
+                dep_dt = self._parse_dt_any(act_dep) or self._parse_dt_any(sched_dep) or self._parse_dt_any(f_date_raw)
+                arr_dt = self._parse_dt_any(act_arr) or self._parse_dt_any(sched_arr)
+                dep_time = dep_dt.strftime("%H:%M") if (act_dep or sched_dep) and dep_dt else ""
+                arr_time = arr_dt.strftime("%H:%M") if (act_arr or sched_arr) and arr_dt else ""
+                date_str = self._format_human_date(dep_dt, upper_month=True) or str(f_date_raw or "").strip()
+
+                route = f"{f_dept} - {f_arr}".strip(" -")
+                # Format: LH6981S 7 DEC 2026 10:00 PUJ - SDQ 12:00
+                line_parts = [f_no]
+                if date_str:
+                    line_parts.append(date_str)
+                if dep_time:
+                    line_parts.append(dep_time)
+                if route:
+                    line_parts.append(route)
+                if arr_time:
+                    line_parts.append(arr_time)
+
+                structured.append({
+                    "flight_no": f_no,
+                    "origin": f_dept,
+                    "destination": f_arr,
+                    "dep_dt": dep_dt,
+                    "arr_dt": arr_dt,
+                    "is_completed": bool(act_arr or act_dep),
+                    "is_arrived": bool(act_arr),
+                    "sort_key": (dep_dt.isoformat() if dep_dt else "9999-99-99", idx),
+                    "line": " ".join(line_parts),
+                })
+
+        structured.sort(key=lambda x: x["sort_key"])
+        return structured
+
+    def _format_flight_schedule_text(self, record: UnifiedTrackingRecord) -> str:
+        """
+        Formats ALL chronological flight schedule lines with their Date & Departure/Arrival times.
+        """
+        structured = self._extract_structured_flights(record)
+        flights: List[str] = [f["line"] for f in structured] if structured else []
 
         if not flights and record.flight_details and record.flight_details != "---":
-            # parse e.g. "MS5518 28 NOV 2026 DEL - CAI, MS0839 29 NOV 2026 CAI - JNB"
             raw_fls = [x.strip() for x in record.flight_details.split(",") if x.strip()]
-            for rf in raw_fls:
-                flights.append(rf)
+            flights.extend(raw_fls)
 
         if flights:
             lines = ["Tentative flight schedule:"]
-            for f in flights:
-                lines.append(f)
+            lines.extend(flights)
             return "\n".join(lines)
         return ""
 
@@ -285,6 +350,50 @@ class EmailNotificationService:
         flight_text = self._format_flight_schedule_text(record)
         flight_inline = f" ({record.flight_details})" if getattr(record, "flight_details", None) and record.flight_details != "---" else ""
 
+        # Extract human-friendly event flight, airport location, and event date
+        structured_flights = self._extract_structured_flights(record)
+        event_flight_no = ""
+        event_location = dest if "ARRIV" in status.upper() or "DELIV" in status.upper() or "NOTIF" in status.upper() else origin
+        event_date_str = ""
+
+        # Check activity string e.g. "RCF - Shipment processed on flight 4Y004 (MUC - PUJ)"
+        m_act = re.search(r"flight\s+([A-Z0-9]{2,8})\s*\(\s*([A-Z]{3})\s*-\s*([A-Z]{3})\s*\)", latest_act, re.I)
+        if m_act:
+            event_flight_no = m_act.group(1).upper()
+            if "DEPART" in status.upper():
+                event_location = m_act.group(2).upper()
+            else:
+                event_location = m_act.group(3).upper()
+
+        if not event_flight_no and structured_flights:
+            completed = [f for f in structured_flights if f["is_completed"]]
+            ref_fl = completed[-1] if completed else structured_flights[0]
+            event_flight_no = ref_fl["flight_no"]
+            if not m_act:
+                if "DEPART" in status.upper() and ref_fl["origin"]:
+                    event_location = ref_fl["origin"]
+                elif ref_fl["destination"] and ("ARRIV" in status.upper() or "TRANSIT" in status.upper()):
+                    event_location = ref_fl["destination"]
+
+        if event_flight_no and structured_flights:
+            match_fl = next((f for f in structured_flights if f["flight_no"].upper() == event_flight_no.upper()), None)
+            if match_fl:
+                ref_dt = match_fl["arr_dt"] if ("ARRIV" in status.upper() and match_fl["arr_dt"]) else match_fl["dep_dt"]
+                event_date_str = self._format_human_date(ref_dt, upper_month=False)
+
+        if not event_date_str:
+            m_dt = re.search(r"(\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{4})", f"{latest_act} {record.status_detail or ''}")
+            if m_dt:
+                parsed_m = self._parse_dt_any(m_dt.group(1))
+                event_date_str = self._format_human_date(parsed_m, upper_month=False) or m_dt.group(1)
+
+        if (not event_location or event_location == "---") and getattr(record, "latest_location", None):
+            event_location = record.latest_location
+
+        flight_prefix = f"{event_flight_no} " if event_flight_no else ""
+        date_inline = f" on {event_date_str}" if event_date_str else ""
+        clean_activity = re.sub(r"\s*\(Status:[^)]+\)", "", latest_act).strip()
+
         tpl_ctx = {
             "awb": awb,
             "carrier": carrier,
@@ -294,8 +403,12 @@ class EmailNotificationService:
             "pieces": pieces,
             "weight": weight,
             "latest_activity": latest_act,
+            "clean_activity": clean_activity,
             "flight_summary": record.flight_details or "---",
             "flight_inline": flight_inline,
+            "flight_prefix": flight_prefix,
+            "event_location": event_location or dest or origin,
+            "date_inline": date_inline,
             "discrepancy": change_summary,
         }
 
@@ -435,7 +548,7 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
 <html>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
 <body style="margin:0; padding:16px 20px; background:#ffffff; font-family:Arial, Helvetica, sans-serif; font-size:14px; color:#222222; line-height:1.55;">
-  <div style="max-width:640px;">
+  <div style="max-width:640px; color:#222222; background:#ffffff;">
     <div style="margin-bottom:14px;">{greeting_html}</div>
     <div style="margin-bottom:18px;">
       {main_msg_html}

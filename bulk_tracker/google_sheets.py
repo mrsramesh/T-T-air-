@@ -499,7 +499,9 @@ class GoogleSheetsTracker:
             is_recycled = self.ledger.is_record_stale_or_recycled(
                 existing, max_delivery_age_days=60, current_tab_month=sheet_name
             )
-            if existing and existing.get("status") == "DELIVERED" and not recheck_delivered and not is_recycled:
+            if existing and existing.get("status") == "CANCELLED":
+                already_delivered_records.append(existing)
+            elif existing and existing.get("status") == "DELIVERED" and not recheck_delivered and not is_recycled:
                 already_delivered_records.append(existing)
             else:
                 if is_recycled and existing and existing.get("status") == "DELIVERED":
@@ -754,7 +756,7 @@ class GoogleSheetsTracker:
             # Exclude SKIPPED and records still within the 6-hour cooldown cache
             to_track = [
                 r for r in active_records
-                if (r.get("status") or "").upper() not in ("DELIVERED", "SKIPPED")
+                if (r.get("status") or "").upper() not in ("DELIVERED", "CANCELLED", "SKIPPED")
                 and not self.ledger.get_fresh_cached_record(r.get("awb_clean") or "", cooldown_hours=6.0)
             ]
             if to_track:

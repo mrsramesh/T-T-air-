@@ -1235,19 +1235,61 @@
                                 <option value="ARRIVED">ARRIVED</option>
                                 <option value="PENDING">PENDING</option>
                                 <option value="UNREACHABLE">UNREACHABLE</option>
+                                <option value="CANCELLED">CANCELLED</option>
                                 <option value="SKIPPED">SKIPPED</option>
                                 <option value="NOT_FOUND">NOT_FOUND</option>
                                 <option value="ERROR">ERROR</option>
                             </select>
                             <select id="manualKpiFlagFilter" class="select filter-select" onchange="renderManualSystemKpis()">
                                 <option value="ALL">All Alert Flags</option>
+                                <option value="DELAYED_24H">Valid Delay 24h+ (In-Transit)</option>
+                                <option value="ARRIVED_NO_DLV">Arrived (DLV Missing)</option>
                                 <option value="DISCREPANCY">Pieces / Wt Loss</option>
-                                <option value="DELAYED_24H">Delayed 24h+</option>
                             </select>
                             <button class="btn btn-secondary btn-sm" onclick="clearManualKpiFilters()">Clear Filters</button>
                         </div>
 
-                        <div class="kpi-grid" id="manualSystemKpis" style="margin-bottom:0;"></div>
+                        <div class="kpi-grid" id="manualSystemKpis" style="margin-bottom:18px;"></div>
+
+                        <!-- Multi-Dimensional KPI Breakdowns (Destination, Airfreight Carrier, Origin, Sheet) -->
+                        <div style="border-top:1px solid var(--border-subtle); padding-top:18px;">
+                            <div class="row-gap" style="justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                                <div class="segmented" id="manualKpiBreakdownTabs">
+                                    <button class="seg-btn active" onclick="switchManualKpiBreakdown('destination', this)">📍 Destination-Wise</button>
+                                    <button class="seg-btn" onclick="switchManualKpiBreakdown('carrier', this)">✈️ Airfreight / Carrier-Wise</button>
+                                    <button class="seg-btn" onclick="switchManualKpiBreakdown('origin', this)">🛫 Origin-Wise</button>
+                                    <button class="seg-btn" onclick="switchManualKpiBreakdown('sheet', this)">📄 Sheet / Source-Wise</button>
+                                </div>
+                                <div class="row-gap" style="gap:8px; flex-wrap:wrap;">
+                                    <select id="manualKpiBreakdownSort" class="select" style="width:auto; padding:6px 10px; font-size:12px;" onchange="renderManualKpiBreakdownTable()">
+                                        <option value="total_desc">Sort: Most AWBs</option>
+                                        <option value="weight_desc">Sort: Highest Weight</option>
+                                        <option value="delivered_desc">Sort: Most Delivered</option>
+                                        <option value="inprogress_desc">Sort: Most In-Progress</option>
+                                        <option value="name_asc">Sort: Name A-Z</option>
+                                    </select>
+                                    <input id="manualKpiBreakdownSearch" class="input" style="width:190px; padding:6px 10px; font-size:12px;" placeholder="Filter breakdown..." oninput="renderManualKpiBreakdownTable()" />
+                                    <span id="manualKpiBreakdownBadge" class="badge badge-neutral">0 groups</span>
+                                </div>
+                            </div>
+                            <div class="table-wrap" style="max-height:360px; overflow:auto;">
+                                <table class="data-table">
+                                    <thead style="position:sticky; top:0; z-index:2;">
+                                        <tr>
+                                            <th id="manualKpiBreakdownColName">Destination</th>
+                                            <th style="text-align:right;">Total AWBs</th>
+                                            <th style="text-align:right;">Delivered</th>
+                                            <th style="text-align:right;">In-Progress</th>
+                                            <th style="text-align:right;">Unreachable / Err</th>
+                                            <th style="text-align:right;">Total Weight</th>
+                                            <th style="text-align:right;">Pieces</th>
+                                            <th style="min-width:140px;">Delivery %</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="manualKpiBreakdownBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="card">
@@ -1466,14 +1508,16 @@
                         <option value="BOOKED">BOOKED</option>
                         <option value="PENDING">PENDING</option>
                         <option value="UNREACHABLE">UNREACHABLE</option>
+                        <option value="CANCELLED">CANCELLED</option>
                         <option value="NOT_FOUND">NOT_FOUND</option>
                         <option value="SKIPPED">SKIPPED</option>
                         <option value="ERROR">ERROR</option>
                     </select>
-                    <select id="masterFlagFilter" class="select filter-select" style="min-width:145px;" onchange="renderMasterdataView()">
+                    <select id="masterFlagFilter" class="select filter-select" style="min-width:165px;" onchange="renderMasterdataView()">
                         <option value="ALL">All Alert Flags</option>
+                        <option value="DELAYED_24H">Valid Delay 24h+ (In-Transit)</option>
+                        <option value="ARRIVED_NO_DLV">Arrived (DLV Missing)</option>
                         <option value="DISCREPANCY">Pieces / Wt Loss</option>
-                        <option value="DELAYED_24H">Delayed 24h+</option>
                     </select>
                     <select id="masterCarrierFilter" class="select filter-select" onchange="renderMasterdataView()">
                         <option value="ALL">All Carriers</option>
@@ -2575,6 +2619,8 @@
                     <span id="inspectStatusBadge" class="badge badge-neutral">-</span>
                 </div>
                 <div class="row-gap">
+                    <button id="inspectCancelBtn" class="btn btn-secondary btn-sm" style="color:var(--rose); border-color:rgba(244,63,94,0.35);" onclick="toggleCancelInspectShipment()">🚫 Cancel / Stop</button>
+                    <button id="inspectThreadBtn" class="btn btn-primary btn-sm" onclick="openThreadPreview(currentInspectAwb)">🧵 Email Thread</button>
                     <button id="inspectCopyBtn" class="btn btn-secondary btn-sm" onclick="copyInspectAwb()">Copy AWB</button>
                     <button class="btn btn-secondary btn-sm" onclick="closeModalById('inspectModal')">Close</button>
                 </div>
@@ -2630,7 +2676,7 @@
                     </div>
                 </div>
 
-                <div id="emailHtmlContainer" style="border:1px solid var(--border-subtle); border-radius:var(--radius-sm); overflow:auto; max-height:550px; background:#f1f5f9; padding:12px;"></div>
+                <div id="emailHtmlContainer" style="border:1px solid var(--border-subtle); border-radius:var(--radius-sm); overflow:auto; max-height:550px; background:#f1f5f9; color:#111827; padding:12px;"></div>
                 <pre id="emailTextContainer" class="hidden mono" style="margin:0; max-height:550px; overflow:auto; background:var(--bg-base); padding:16px; border-radius:var(--radius-sm); font-size:12.5px; color:var(--text-primary); border:1px solid var(--border-subtle); white-space:pre-wrap;"></pre>
             </div>
         </div>
@@ -2867,7 +2913,7 @@
             if (s === 'DELIVERED') return 'badge-emerald';
             if (['IN_TRANSIT', 'DEPARTED', 'ARRIVED', 'BOOKED'].includes(s)) return 'badge-sky';
             if (s === 'PENDING') return 'badge-amber';
-            if (['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes(s)) return 'badge-rose';
+            if (['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes(s)) return 'badge-rose';
             return 'badge-neutral';
         }
 
@@ -3304,7 +3350,7 @@
         function renderMasterGlobalKpis() {
             const total = masterRecords.length;
             const delivered = masterRecords.filter(r => (r.status || '').toUpperCase() === 'DELIVERED').length;
-            const unreachable = masterRecords.filter(r => ['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes((r.status || '').toUpperCase())).length;
+            const unreachable = masterRecords.filter(r => ['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes((r.status || '').toUpperCase())).length;
             const active = total - delivered - unreachable;
             const totalWt = masterRecords.reduce((acc, r) => acc + (parseFloat(r.gross_weight) || 0), 0);
             const totalPcs = masterRecords.reduce((acc, r) => acc + getRecordPieces(r), 0);
@@ -3348,13 +3394,14 @@
 
             let filtered = masterRecords.filter(r => {
                 const rst = (r.status || '').toUpperCase();
-                if (masterView === 'active' && ['DELIVERED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes(rst)) return false;
+                if (masterView === 'active' && ['DELIVERED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes(rst)) return false;
                 if (masterView === 'delivered' && rst !== 'DELIVERED') return false;
-                if (masterView === 'unreachable' && !['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes(rst)) return false;
+                if (masterView === 'unreachable' && !['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes(rst)) return false;
 
                 if (st !== 'ALL' && rst !== st) return false;
                 if (flagF === 'DISCREPANCY' && !r.discrepancy_flag) return false;
-                if (flagF === 'DELAYED_24H' && !r.is_delayed_24h) return false;
+                if (flagF === 'DELAYED_24H' && (!r.is_delayed_24h || ['ARRIVED', 'NOTIFIED', 'DELIVERED'].includes(rst))) return false;
+                if (flagF === 'ARRIVED_NO_DLV' && !['ARRIVED', 'NOTIFIED'].includes(rst)) return false;
                 if (car !== 'ALL' && r.carrier_name !== car) return false;
                 const rSrc = r.source_sheet_label || (r.added_via === 'sheet' ? r.source_sheet_id : 'Manual / Central');
                 if (src !== 'ALL' && rSrc !== src) return false;
@@ -3405,7 +3452,12 @@
                             </td>
                             <td><span class="badge badge-neutral">${escHtml(rSrc)}</span></td>
                             <td class="mono" style="font-size:11px; color:var(--text-muted);">${escHtml((r.last_updated_at || '').slice(0, 16))}</td>
-                            <td><button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button></td>
+                            <td>
+                                <div class="row-gap" style="gap:6px; flex-wrap:nowrap;">
+                                    <button class="btn ${r.email_count > 0 ? 'btn-primary' : 'btn-secondary'} btn-sm" style="white-space:nowrap; ${r.email_count > 0 ? '' : 'opacity:0.75;'}" onclick="openThreadPreview('${escHtml(r.awb_clean || r.awb_no || '')}')">🧵 Thread (${r.email_count || 0})</button>
+                                    <button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button>
+                                </div>
+                            </td>
                         </tr>
                     `;
                 }).join('')
@@ -3421,7 +3473,7 @@
                 map[name].total++;
                 map[name].wt += parseFloat(r.gross_weight) || 0;
                 if (st === 'DELIVERED') map[name].delivered++;
-                else if (['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes(st)) map[name].unreach++;
+                else if (['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes(st)) map[name].unreach++;
                 else map[name].active++;
             });
             const list = Object.values(map).sort((a, b) => b.total - a.total);
@@ -4304,19 +4356,21 @@
                 if (src !== 'ALL' && rSrc !== src) return false;
                 if (st !== 'ALL' && rst !== st) return false;
                 if (flg === 'DISCREPANCY' && !r.discrepancy_flag) return false;
-                if (flg === 'DELAYED_24H' && !r.is_delayed_24h) return false;
+                if (flg === 'DELAYED_24H' && (!r.is_delayed_24h || ['ARRIVED', 'NOTIFIED', 'DELIVERED'].includes(rst))) return false;
+                if (flg === 'ARRIVED_NO_DLV' && !['ARRIVED', 'NOTIFIED'].includes(rst)) return false;
                 return true;
             });
 
             const total = rows.length;
             const delivered = rows.filter(r => (r.status || '').toUpperCase() === 'DELIVERED').length;
-            const unreachable = rows.filter(r => ['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED'].includes((r.status || '').toUpperCase())).length;
+            const unreachable = rows.filter(r => ['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes((r.status || '').toUpperCase())).length;
             const pending = rows.filter(r => (r.status || '').toUpperCase() === 'PENDING').length;
             const active = total - delivered - unreachable;
             const totalWt = rows.reduce((a, r) => a + (parseFloat(r.gross_weight) || 0), 0);
             const totalPcs = rows.reduce((a, r) => a + getRecordPieces(r), 0);
             const discrepancyCnt = rows.filter(r => r.discrepancy_flag).length;
-            const delayedCnt = rows.filter(r => r.is_delayed_24h).length;
+            const delayedCnt = rows.filter(r => r.is_delayed_24h && !['ARRIVED', 'NOTIFIED', 'DELIVERED'].includes((r.status || '').toUpperCase())).length;
+            const arrivedNoDlvCnt = rows.filter(r => ['ARRIVED', 'NOTIFIED'].includes((r.status || '').toUpperCase())).length;
             const carriersCnt = new Set(rows.map(r => r.carrier_name).filter(Boolean)).size;
             const rate = total ? Math.round((delivered / total) * 100) : 0;
 
@@ -4327,12 +4381,118 @@
                 <div class="kpi-card"><div class="kpi-label">Total Shipments</div><div class="kpi-value">${total}</div><div class="kpi-sub">${carriersCnt} active carriers</div></div>
                 <div class="kpi-card"><div class="kpi-label">Active / On-The-Way</div><div class="kpi-value" style="color:var(--sky)">${active}</div><div class="kpi-sub">${pending} pending first track</div></div>
                 <div class="kpi-card"><div class="kpi-label">Delivered</div><div class="kpi-value" style="color:var(--emerald)">${delivered}</div><div class="kpi-sub">${rate}% delivery rate</div></div>
+                <div class="kpi-card"><div class="kpi-label">Arrived (DLV Missing)</div><div class="kpi-value" style="color:var(--accent-hover)">${arrivedNoDlvCnt}</div><div class="kpi-sub">At destination · No DLV</div></div>
+                <div class="kpi-card"><div class="kpi-label">Valid Delay 24h+</div><div class="kpi-value" style="color:var(--amber)">${delayedCnt}</div><div class="kpi-sub">In-transit stuck ≥ 24h</div></div>
                 <div class="kpi-card"><div class="kpi-label">Unreachable / Err</div><div class="kpi-value" style="color:var(--rose)">${unreachable}</div><div class="kpi-sub">Quarantined AWBs</div></div>
                 <div class="kpi-card"><div class="kpi-label">Total Gross Weight</div><div class="kpi-value">${totalWt.toFixed(1)} <span style="font-size:13px;">kg</span></div><div class="kpi-sub">${totalPcs.toLocaleString()} total pieces</div></div>
                 <div class="kpi-card"><div class="kpi-label">Claim Discrepancies</div><div class="kpi-value" style="color:var(--rose)">${discrepancyCnt}</div><div class="kpi-sub">Pieces / Wt loss</div></div>
-                <div class="kpi-card"><div class="kpi-label">Delayed 24h+</div><div class="kpi-value" style="color:var(--amber)">${delayedCnt}</div><div class="kpi-sub">Same status ≥ 24h</div></div>
                 <div class="kpi-card"><div class="kpi-label">Google Sheets</div><div class="kpi-value">${manualSystemSheetMeta.enabled_sheets} <span style="font-size:14px; color:var(--text-muted);">/ ${manualSystemSheetMeta.total_sheets}</span></div><div class="kpi-sub">Auto: ${manualSystemSheetMeta.autopilot_running ? 'ON (' + manualSystemSheetMeta.interval_minutes + 'm)' : 'OFF'}</div></div>
             `;
+
+            manualKpiFilteredRows = rows;
+            renderManualKpiBreakdownTable();
+        }
+
+        let manualKpiBreakdownMode = 'destination';
+        let manualKpiFilteredRows = [];
+
+        function switchManualKpiBreakdown(mode, btn) {
+            manualKpiBreakdownMode = mode;
+            if (btn && btn.parentElement) {
+                btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            }
+            const colLabels = {
+                destination: 'DESTINATION',
+                carrier: 'AIRFREIGHT / CARRIER',
+                origin: 'ORIGIN',
+                sheet: 'SHEET / SOURCE',
+            };
+            const colEl = document.getElementById('manualKpiBreakdownColName');
+            if (colEl) colEl.textContent = colLabels[mode] || 'GROUP';
+            renderManualKpiBreakdownTable();
+        }
+
+        function renderManualKpiBreakdownTable() {
+            const tbody = document.getElementById('manualKpiBreakdownBody');
+            const badge = document.getElementById('manualKpiBreakdownBadge');
+            if (!tbody) return;
+
+            const q = (document.getElementById('manualKpiBreakdownSearch')?.value || '').trim().toLowerCase();
+            const map = {};
+
+            manualKpiFilteredRows.forEach(r => {
+                let key = '';
+                if (manualKpiBreakdownMode === 'destination') {
+                    key = (r.destination || '').trim() || 'Unknown Destination';
+                } else if (manualKpiBreakdownMode === 'carrier') {
+                    key = (r.carrier_name || '').trim() || 'Unknown Carrier';
+                } else if (manualKpiBreakdownMode === 'origin') {
+                    key = (r.source || '').trim() || 'Unknown Origin';
+                } else {
+                    key = (r.source_sheet_label || (r.added_via === 'sheet' ? r.source_sheet_id : 'Manual / Central') || '').trim() || 'Manual / Central';
+                }
+
+                if (!map[key]) {
+                    map[key] = { name: key, total: 0, delivered: 0, inProgress: 0, unreachable: 0, weight: 0, pieces: 0 };
+                }
+                const st = (r.status || '').toUpperCase();
+                map[key].total++;
+                map[key].weight += parseFloat(r.gross_weight) || 0;
+                map[key].pieces += getRecordPieces(r);
+                if (st === 'DELIVERED') {
+                    map[key].delivered++;
+                } else if (['UNREACHABLE', 'ERROR', 'NOT_FOUND', 'SKIPPED', 'CANCELLED'].includes(st)) {
+                    map[key].unreachable++;
+                } else {
+                    map[key].inProgress++;
+                }
+            });
+
+            const sortMode = document.getElementById('manualKpiBreakdownSort')?.value || 'total_desc';
+            let items = Object.values(map);
+            if (sortMode === 'weight_desc') {
+                items.sort((a, b) => b.weight - a.weight || b.total - a.total);
+            } else if (sortMode === 'delivered_desc') {
+                items.sort((a, b) => b.delivered - a.delivered || b.total - a.total);
+            } else if (sortMode === 'inprogress_desc') {
+                items.sort((a, b) => b.inProgress - a.inProgress || b.total - a.total);
+            } else if (sortMode === 'name_asc') {
+                items.sort((a, b) => a.name.localeCompare(b.name));
+            } else {
+                items.sort((a, b) => b.total - a.total || b.weight - a.weight);
+            }
+            if (q) items = items.filter(it => it.name.toLowerCase().includes(q));
+
+            if (badge) badge.textContent = `${items.length} groups`;
+
+            tbody.innerHTML = items.length
+                ? items.map(it => {
+                    const pct = it.total ? Math.round((it.delivered / it.total) * 100) : 0;
+                    const barColor = pct >= 75 ? 'var(--emerald)' : pct >= 35 ? 'var(--sky)' : 'var(--amber)';
+                    return `
+                        <tr>
+                            <td style="font-weight:700;">
+                                <span class="badge badge-neutral" style="font-size:12px; padding:4px 9px;">${escHtml(it.name)}</span>
+                            </td>
+                            <td class="mono" style="text-align:right; font-weight:700;">${it.total}</td>
+                            <td class="mono" style="text-align:right; color:var(--emerald); font-weight:700;">${it.delivered}</td>
+                            <td class="mono" style="text-align:right; color:var(--sky); font-weight:700;">${it.inProgress}</td>
+                            <td class="mono" style="text-align:right; color:${it.unreachable ? 'var(--rose)' : 'var(--text-muted)'}; font-weight:${it.unreachable ? '700' : '400'};">${it.unreachable}</td>
+                            <td class="mono" style="text-align:right; font-weight:600;">${it.weight.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kg</td>
+                            <td class="mono" style="text-align:right;">${it.pieces.toLocaleString()}</td>
+                            <td style="min-width:140px;">
+                                <div class="row-gap" style="gap:8px;">
+                                    <div style="flex:1; height:7px; background:var(--bg-base); border-radius:4px; overflow:hidden; border:1px solid var(--border-subtle);">
+                                        <div style="width:${pct}%; height:100%; background:${barColor}; border-radius:4px;"></div>
+                                    </div>
+                                    <span class="mono" style="font-size:11.5px; font-weight:600; min-width:34px; text-align:right; color:var(--text-secondary);">${pct}%</span>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }).join('')
+                : `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:24px;">No matching breakdown data.</td></tr>`;
         }
 
         function switchProfileTab(tab, btn) {
@@ -4411,6 +4571,26 @@
             showToast('System logs copied to clipboard.');
         }
 
+        async function toggleCancelInspectShipment() {
+            if (!currentInspectAwb || currentInspectAwb === '-') return;
+            const cancelBtn = document.getElementById('inspectCancelBtn');
+            const isCancelled = cancelBtn?.dataset.cancelled === '1';
+            const endpoint = isCancelled
+                ? `/api/v1/ledger/${encodeURIComponent(currentInspectAwb)}/reactivate`
+                : `/api/v1/ledger/${encodeURIComponent(currentInspectAwb)}/cancel`;
+            try {
+                const res = await fetch(endpoint, { method: 'POST' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                showToast(isCancelled ? `AWB ${currentInspectAwb} re-activated for tracking.` : `AWB ${currentInspectAwb} marked CANCELLED (stopped auto-tracking).`);
+                closeModalById('inspectModal');
+                loadMasterLedger();
+                loadManualSystemKpis();
+                loadActiveAlerts();
+            } catch (err) {
+                showToast(`Action failed: ${err.message}`);
+            }
+        }
+
         let currentInspectAwb = '';
 
         function copyInspectAwb() {
@@ -4436,6 +4616,14 @@
             const badge = document.getElementById('inspectStatusBadge');
             badge.textContent = st;
             badge.className = `badge ${statusBadgeClass(st)}`;
+            const cancelBtn = document.getElementById('inspectCancelBtn');
+            if (cancelBtn) {
+                const isCancelled = st.toUpperCase() === 'CANCELLED';
+                cancelBtn.dataset.cancelled = isCancelled ? '1' : '0';
+                cancelBtn.textContent = isCancelled ? '🔄 Re-activate' : '🚫 Cancel / Stop';
+                cancelBtn.style.color = isCancelled ? 'var(--emerald)' : 'var(--rose)';
+                cancelBtn.style.borderColor = isCancelled ? 'rgba(16,185,129,0.4)' : 'rgba(244,63,94,0.35)';
+            }
 
             let rawPayload = {};
             if (record.raw_payload_json) {
@@ -4638,6 +4826,7 @@
                             <div class="row-gap" style="gap:6px;">
                                 ${!isClaim ? `<button class="btn btn-primary btn-sm" onclick="contactAirlineForAlert('${escHtml(a.awb_no)}', '${escHtml(a.title)}')">✉️ Contact Airline</button>` : ''}
                                 <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal'); inspectAlertAwb('${escHtml(a.awb_no)}')">Inspect</button>
+                                <button class="btn btn-secondary btn-sm" style="color:var(--rose); border-color:rgba(244,63,94,0.35);" onclick="deleteProfileAlert(${a.id})">🗑️ Delete</button>
                             </div>
                         </div>
                         <div style="font-size:12.5px; margin-top:8px; color:${isUnusualDelay ? '#fdba74' : 'var(--text-primary)'}; font-weight:${isUnusualDelay ? '600' : '500'};">${escHtml(a.title)}</div>
@@ -4645,6 +4834,19 @@
                     </div>
                 `;
             }).join('');
+        }
+
+        async function deleteProfileAlert(alertId) {
+            try {
+                const res = await fetch(`/api/v1/alerts/${alertId}`, { method: 'DELETE' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                showToast('Alert deleted. (Will auto-reappear on next cycle if issue still persists.)');
+                await loadActiveAlerts();
+                loadMasterLedger();
+                loadManualSystemKpis();
+            } catch (err) {
+                showToast(`Failed to delete alert: ${err.message}`);
+            }
         }
 
         function contactAirlineForAlert(awbNo, reasonTitle) {
@@ -5572,6 +5774,30 @@
         async function openThreadPreview(identifier, targetEmailId = null) {
             try {
                 const res = await fetch(`/api/v1/emails/threads/${encodeURIComponent(identifier)}`);
+                if (res.status === 404) {
+                    emailLogsState.currentThreadData = null;
+                    emailLogsState.currentModalEmailId = null;
+                    emailLogsState.currentModalEmailData = null;
+                    document.getElementById('previewModalSubject').textContent = `AWB ${identifier} — No Email Thread Yet`;
+                    document.getElementById('previewModalSubtext').textContent = `No automated or manual tracking emails have been dispatched for AWB ${identifier} yet.`;
+                    document.getElementById('previewFrom').textContent = 'HN-One Freight <info@hnonefreight.com>';
+                    document.getElementById('previewDate').textContent = '--';
+                    document.getElementById('previewTo').textContent = '--';
+                    const badge = document.getElementById('previewStatusBadge');
+                    if (badge) {
+                        badge.className = 'badge badge-neutral';
+                        badge.textContent = '0 UPDATES';
+                    }
+                    const stepWrap = document.getElementById('previewThreadStepsList');
+                    if (stepWrap) stepWrap.innerHTML = '<span style="font-size:12px; color:var(--text-muted);">No thread messages yet</span>';
+                    const htmlWrap = document.getElementById('emailHtmlContainer');
+                    const textWrap = document.getElementById('emailTextContainer');
+                    if (htmlWrap) htmlWrap.innerHTML = `<div style="padding:32px 20px; text-align:center; color:#334155; background:#ffffff; border-radius:8px;"><div style="font-size:28px; margin-bottom:8px;">📭</div><div style="font-weight:700; font-size:15px; margin-bottom:4px;">No Email Thread Found for AWB ${escHtml(identifier)}</div><div style="font-size:13px; color:#64748b;">Jab is AWB par koi tracking update email dispatch hoga, to uske saare thread messages yahan chronological order me dikhenge.</div></div>`;
+                    if (textWrap) textWrap.textContent = `No email thread messages yet for AWB ${identifier}.`;
+                    switchEmailBodyMode('html');
+                    document.getElementById('emailPreviewModal').classList.add('open');
+                    return;
+                }
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const thread = await res.json();
 
