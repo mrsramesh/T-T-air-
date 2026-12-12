@@ -1322,10 +1322,14 @@
                             <span id="statusPill" class="badge badge-neutral">-</span>
                             <span id="singleCacheBadge" class="badge badge-sky hidden"></span>
                         </div>
-                        <div class="segmented">
-                            <button class="seg-btn active" onclick="switchSingleSubTab('overview', this)">Overview & Flights</button>
-                            <button class="seg-btn" onclick="switchSingleSubTab('milestones', this)">Milestones</button>
-                            <button class="seg-btn" onclick="switchSingleSubTab('raw', this)">Raw Data</button>
+                        <div class="row-gap" style="gap:8px; flex-wrap:wrap;">
+                            <button class="btn btn-secondary btn-sm" onclick="openThreadPreview(document.getElementById('singleAwbInput').value.trim())">🧵 Email Thread</button>
+                            <button class="btn btn-primary btn-sm" onclick="sendManualAwbEmailUpdate(document.getElementById('singleAwbInput').value.trim())">✉️ Send Update</button>
+                            <div class="segmented">
+                                <button class="seg-btn active" onclick="switchSingleSubTab('overview', this)">Overview & Flights</button>
+                                <button class="seg-btn" onclick="switchSingleSubTab('milestones', this)">Milestones</button>
+                                <button class="seg-btn" onclick="switchSingleSubTab('raw', this)">Raw Data</button>
+                            </div>
                         </div>
                     </div>
 
@@ -2640,6 +2644,7 @@
                     <div style="font-size:12px; color:var(--text-secondary);" id="previewModalSubtext">Automated Tracking Update</div>
                 </div>
                 <div class="row-gap" style="flex-shrink:0;">
+                    <button class="btn btn-primary btn-sm" onclick="sendLatestUpdateForPreviewAwb()">✉️ Send Latest Update</button>
                     <button class="btn btn-secondary btn-sm" onclick="copyEmailBody()">Copy Body</button>
                     <button class="btn btn-secondary btn-sm" onclick="resendCurrentModalEmail()">Resend</button>
                     <button class="btn btn-secondary btn-sm" onclick="closeModalById('emailPreviewModal')">Close</button>
@@ -2986,7 +2991,7 @@
                 const json = await res.json();
                 if (!res.ok) throw new Error(json.detail || 'Tracking failed');
                 renderSingleResult(awb, json);
-                loadActiveAlerts();
+                refreshAllLiveViews(true);
             } catch (err) {
                 const errBox = document.getElementById('singleErrorBox');
                 errBox.textContent = err.message;
@@ -3212,6 +3217,7 @@
                 renderBulkSummary(data);
                 renderBulkResultsTable();
                 document.getElementById('bulkResultsSection').classList.remove('hidden');
+                refreshAllLiveViews(true);
             } catch (err) {
                 errBox.textContent = err.message;
                 errBox.classList.remove('hidden');
@@ -3254,7 +3260,12 @@
                         <td class="mono">${escHtml(r.pieces ?? '-')} / ${escHtml(r.weight ?? r.gross_weight ?? '-')}</td>
                         <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
                         <td style="max-width:260px;">${escHtml(r.latest_event || r.status_description || '-')}</td>
-                        <td><button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button></td>
+                        <td>
+                            <div class="row-gap" style="gap:6px; flex-wrap:nowrap;">
+                                <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="openThreadPreview('${escHtml(r.awb || r.awb_no || '')}')">🧵 Thread</button>
+                                <button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button>
+                            </div>
+                        </td>
                     </tr>
                 `).join('')
                 : `<tr><td colspan="8" style="text-align:center; color:var(--text-muted);">No matching records.</td></tr>`;
@@ -3625,7 +3636,12 @@
                         <td class="mono">${escHtml(getRecordPiecesDisplay(r))} / ${escHtml(r.gross_weight ?? '-')}</td>
                         <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
-                        <td><button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button></td>
+                        <td>
+                            <div class="row-gap" style="gap:6px; flex-wrap:nowrap;">
+                                <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="openThreadPreview('${escHtml(r.awb || r.awb_no || '')}')">🧵 Thread</button>
+                                <button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button>
+                            </div>
+                        </td>
                     </tr>
                 `).join('')
                 : `<tr><td colspan="9" style="text-align:center; color:var(--text-muted);">No active shipments in queue.</td></tr>`;
@@ -3660,7 +3676,12 @@
                         <td><span class="badge badge-emerald">DELIVERED</span></td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
                         <td class="mono" style="font-size:11px;">${escHtml((r.last_updated_at || '').slice(0, 16))}</td>
-                        <td><button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button></td>
+                        <td>
+                            <div class="row-gap" style="gap:6px; flex-wrap:nowrap;">
+                                <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="openThreadPreview('${escHtml(r.awb || r.awb_no || '')}')">🧵 Thread</button>
+                                <button class="btn btn-secondary btn-sm" onclick='openInspectModal(${JSON.stringify(r)})'>Inspect</button>
+                            </div>
+                        </td>
                     </tr>
                 `).join('')
                 : `<tr><td colspan="9" style="text-align:center; color:var(--text-muted);">No delivered shipments yet.</td></tr>`;
@@ -3932,6 +3953,16 @@
                         </div>
                     `;
                 }).join('');
+
+                // Real-time UI sync as each AWB completes or when runner finishes
+                if (running && done > lastSafeRunnerCompleted) {
+                    lastSafeRunnerCompleted = done;
+                    refreshAllLiveViews(false);
+                } else if (wasSafeRunnerRunning && !running) {
+                    lastSafeRunnerCompleted = done;
+                    refreshAllLiveViews(true);
+                }
+                wasSafeRunnerRunning = running;
             } catch (e) {}
         }
 
@@ -4583,7 +4614,7 @@
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 showToast(isCancelled ? `AWB ${currentInspectAwb} re-activated for tracking.` : `AWB ${currentInspectAwb} marked CANCELLED (stopped auto-tracking).`);
                 closeModalById('inspectModal');
-                loadMasterLedger();
+                loadMasterdata();
                 loadManualSystemKpis();
                 loadActiveAlerts();
             } catch (err) {
@@ -4842,7 +4873,7 @@
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 showToast('Alert deleted. (Will auto-reappear on next cycle if issue still persists.)');
                 await loadActiveAlerts();
-                loadMasterLedger();
+                loadMasterdata();
                 loadManualSystemKpis();
             } catch (err) {
                 showToast(`Failed to delete alert: ${err.message}`);
@@ -5771,7 +5802,35 @@
             }
         }
 
+        async function sendManualAwbEmailUpdate(awb) {
+            if (!awb) return showToast('Enter an AWB number first.');
+            try {
+                showToast(`Sending threaded update email for ${awb}...`);
+                const res = await fetch(`/api/v1/emails/send-awb/${encodeURIComponent(awb)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({}),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                showToast(`Email update sent in thread for ${awb} (${data.status || 'OK'})`);
+                loadMasterdata();
+                if (document.getElementById('emailPreviewModal')?.classList.contains('open')) {
+                    openThreadPreview(awb);
+                }
+            } catch (err) {
+                showToast(`Email send failed: ${err.message}`);
+            }
+        }
+
+        async function sendLatestUpdateForPreviewAwb() {
+            const awb = emailLogsState.currentThreadAwb || emailLogsState.currentThreadData?.awb_no || emailLogsState.currentModalEmailData?.awb_no;
+            if (!awb) return showToast('No AWB selected.');
+            await sendManualAwbEmailUpdate(awb);
+        }
+
         async function openThreadPreview(identifier, targetEmailId = null) {
+            emailLogsState.currentThreadAwb = identifier;
             try {
                 const res = await fetch(`/api/v1/emails/threads/${encodeURIComponent(identifier)}`);
                 if (res.status === 404) {
@@ -6179,6 +6238,34 @@
         /* =====================================================================
            INIT (NO AUTO-TRACKING ON PAGE LOAD)
            ===================================================================== */
+        let lastSafeRunnerCompleted = 0;
+        let wasSafeRunnerRunning = false;
+        let _liveSyncInFlight = false;
+
+        async function refreshAllLiveViews(forceFull = false) {
+            if (_liveSyncInFlight) return;
+            _liveSyncInFlight = true;
+            try {
+                const tasks = [
+                    loadManualSystemKpis(),
+                    loadActiveAlerts(),
+                    loadSystemProblems(),
+                ];
+                if (forceFull || !document.getElementById('tab-masterdata')?.classList.contains('hidden')) {
+                    tasks.push(loadMasterdata());
+                }
+                if (forceFull || !document.getElementById('tab-autotrack')?.classList.contains('hidden')) {
+                    tasks.push(loadSheetSources());
+                }
+                if (forceFull || !document.getElementById('tab-emails')?.classList.contains('hidden')) {
+                    tasks.push(loadEmailLogs(0));
+                }
+                await Promise.allSettled(tasks);
+            } finally {
+                _liveSyncInFlight = false;
+            }
+        }
+
         window.addEventListener('DOMContentLoaded', () => {
             initTheme();
             loadAppSettingsState();
@@ -6187,8 +6274,12 @@
             loadActiveAlerts();
             loadSystemProblems();
             loadEmailLogs(0);
-            setInterval(pollSafeRunner, 5000);
-            setInterval(loadActiveAlerts, 30000);
+            setInterval(pollSafeRunner, 4000);
+            setInterval(() => {
+                if (document.visibilityState === 'visible') {
+                    refreshAllLiveViews(false);
+                }
+            }, 15000);
         });
     </script>
 </body>

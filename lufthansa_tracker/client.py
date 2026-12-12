@@ -69,6 +69,80 @@ class LufthansaCargoClient:
         """Format into standard display format e.g. '020-04585280'."""
         return f"{prefix}-{serial}"
 
+    def _fetch_via_stealth_browser(self, api_url: str, full_awb: str, formatted: str) -> Dict[str, Any]:
+        """Stealth Playwright fallback when Lufthansa Cargo WAF returns 403 to plain requests."""
+        from bulk_tracker.browser_manager import BrowserManager
+
+        with BrowserManager.launch_stealth_page(headless=True, timeout_ms=30000) as (page, ctx, _browser):
+            try:
+                nav_resp = page.goto("https://www.lufthansa-cargo.com/en/eservices/etracking", wait_until="load", timeout=25000)
+                if nav_resp is not None and nav_resp.status == 403:
+                    raise RuntimeError("Lufthansa Cargo landing page blocked in stealth browser (HTTP 403).")
+                try:
+                    page.wait_for_load_state("networkidle", timeout=8000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(1500)
+            except Exception as nav_err:
+                nav_msg = str(nav_err)
+                if any(tok in nav_msg for tok in ("ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED", "ERR_PROXY_", "ERR_INTERNET_DISCONNECTED", "ERR_ACCESS_DENIED", "ERR_TUNNEL_", "HTTP 403")):
+                    raise RuntimeError(f"Lufthansa Cargo portal unreachable in browser: {nav_msg}") from nav_err
+                logger.debug(f"Lufthansa eTracking landing slow: {nav_err}")
+
+            # Retry evaluate if page triggers a delayed JS redirect/challenge
+            result = None
+            last_err = None
+            for attempt in range(3):
+                try:
+                    result = page.evaluate(
+                        """async (targetUrl) => {
+                            const res = await fetch(targetUrl, {
+                                method: 'GET',
+                                headers: { 'Accept': 'application/json, text/plain, */*' },
+                                credentials: 'include'
+                            });
+                            const text = await res.text();
+                            return { status: res.status, text };
+                        }""",
+                        api_url,
+                    )
+                    break
+                except Exception as eval_err:
+                    last_err = eval_err
+                    if "Execution context was destroyed" in str(eval_err) and attempt < 2:
+                        try:
+                            page.wait_for_load_state("load", timeout=10000)
+                        except Exception:
+                            pass
+                        page.wait_for_timeout(1500)
+                        continue
+                    # Fallback to Playwright APIRequestContext sharing browser cookies
+                    try:
+                        api_resp = ctx.request.get(
+                            api_url,
+                            headers={
+                                "Accept": "application/json, text/plain, */*",
+                                "Origin": "https://www.lufthansa-cargo.com",
+                                "Referer": "https://www.lufthansa-cargo.com/en/eservices/etracking",
+                            },
+                            timeout=15000,
+                        )
+                        result = {"status": api_resp.status, "text": api_resp.text()}
+                        break
+                    except Exception:
+                        raise eval_err
+
+            if result is None and last_err:
+                raise last_err
+
+            status_code = int((result or {}).get("status") or 0)
+            if status_code == 404:
+                raise ValueError(f"No shipment found for AWB {formatted}.")
+            if status_code != 200:
+                raise RuntimeError(f"Lufthansa Cargo API blocked even in stealth browser (HTTP {status_code}).")
+            import json as _json
+            return _json.loads(result["text"])
+
     def track(self, awb_input: str) -> LufthansaTrackingResult:
         """Track a Lufthansa Cargo shipment by AWB number."""
         prefix, serial = self.normalize_awb(awb_input)
@@ -77,14 +151,25 @@ class LufthansaCargoClient:
 
         url = f"{API_ENDPOINT}/{full_awb}"
 
+        data = None
         try:
             resp = self.session.get(url, timeout=self.timeout)
             if resp.status_code == 404:
                 raise ValueError(f"No shipment found for AWB {formatted}.")
-            resp.raise_for_status()
-            data = resp.json()
+            if resp.status_code == 403:
+                logger.warning(f"Lufthansa API returned 403 for {formatted}; attempting stealth Playwright fallback.")
+                data = self._fetch_via_stealth_browser(url, full_awb, formatted)
+            else:
+                resp.raise_for_status()
+                data = resp.json()
         except requests.RequestException as e:
-            raise RuntimeError(f"Network error communicating with Lufthansa Cargo API: {e}")
+            if "403" in str(e):
+                data = self._fetch_via_stealth_browser(url, full_awb, formatted)
+            else:
+                raise RuntimeError(f"Network error communicating with Lufthansa Cargo API: {e}")
+
+        if not isinstance(data, dict):
+            raise RuntimeError(f"Invalid response from Lufthansa Cargo API for AWB {formatted}.")
 
         # Parse Overview
         awb_details = data.get("awbDetails") or {}

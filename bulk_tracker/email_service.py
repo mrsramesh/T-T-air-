@@ -912,7 +912,7 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
         awb_no = record.awb or record.raw_input
         new_status = (record.status or "").upper()
 
-        if new_status in ("PENDING", "UNREACHABLE", "ERROR", "NOT_FOUND", "SKIPPED"):
+        if new_status in ("PENDING", "UNREACHABLE", "ERROR", "NOT_FOUND", "SKIPPED", "CANCELLED"):
             # Do not send spam emails for transient or unreachable stubs
             return
 
@@ -1229,6 +1229,56 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
             recipient=email_rec.get("recipient"),
             thread_id=email_rec.get("thread_id"),
             thread_seq=email_rec.get("thread_seq"),
+        )
+
+    def send_update_for_awb(self, awb: str, recipient: Optional[str] = None) -> Dict[str, Any]:
+        """Generates and dispatches the latest threaded tracking update for a given AWB from Master Ledger."""
+        if not self.ledger:
+            return {"status": "ERROR", "error": "Ledger not initialized"}
+        clean = re.sub(r"[^0-9]", "", awb or "").strip()
+        row = self.ledger.get_record_by_awb(clean)
+        if not row:
+            return {"status": "ERROR", "error": f"AWB '{awb}' not found in Master Ledger"}
+
+        raw = {}
+        if row.get("raw_payload_json"):
+            try:
+                raw = json.loads(row["raw_payload_json"])
+            except Exception:
+                raw = {}
+
+        rec = UnifiedTrackingRecord(
+            raw_input=row.get("awb_no") or awb,
+            awb=row.get("awb_no") or awb,
+            carrier_prefix=row.get("iata_prefix") or (clean[:3] if len(clean) >= 3 else "000"),
+            carrier_name=row.get("carrier_name") or "Airline Carrier",
+            origin=row.get("source") or "---",
+            destination=row.get("destination") or "---",
+            status=row.get("status") or "IN_TRANSIT",
+            status_detail=row.get("status_detail") or "",
+            latest_activity=row.get("latest_activity") or "",
+            latest_location=row.get("latest_location") or "",
+            flight_details=row.get("flight_code") or "",
+            pieces=row.get("package_pieces"),
+            weight=row.get("gross_weight") or "",
+            raw_data=raw,
+        )
+
+        st_upper = (rec.status or "").upper()
+        u_type = "DELIVERED" if st_upper == "DELIVERED" else "STATUS_CHANGE"
+        summary = row.get("direction_transition") or f"Status: {rec.status}"
+        content = self.generate_email_content(rec, u_type, summary)
+        return self.send_email(
+            awb_clean=clean,
+            awb_no=rec.awb,
+            carrier_name=rec.carrier_name,
+            update_type=u_type,
+            change_summary=summary,
+            subject=content["subject"],
+            body_text=content["body_text"],
+            body_html=content["body_html"],
+            recipient=recipient,
+            thread_id=f"th_{clean}",
         )
 
     def send_test_email(self, recipient: Optional[str] = None) -> Dict[str, Any]:

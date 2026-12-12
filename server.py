@@ -241,13 +241,20 @@ def track_shipment(
             except Exception:
                 pass
 
-    # Automatically record & update in Master Ledger
-    try:
-        s_rec = bulk_tracker.track_single(awb)
-        if s_rec:
-            master_ledger.upsert_record(s_rec)
-    except Exception:
-        pass
+    # Automatically record & update in Master Ledger (single API call when auto-detecting)
+    if carrier == "auto":
+        try:
+            s_rec = bulk_tracker.track_single(awb)
+            if s_rec:
+                master_ledger.upsert_record(s_rec)
+                if s_rec.raw_data and (s_rec.status or "").upper() not in ("ERROR", "UNREACHABLE", "NOT_FOUND"):
+                    return {
+                        "carrier": s_rec.carrier_name or "Detected Carrier",
+                        "carrier_code": s_rec.carrier_prefix or "",
+                        "data": s_rec.raw_data,
+                    }
+        except Exception:
+            pass
 
     try:
         if target_carrier in ("indigo", "6e", "indigocargo"):
@@ -532,6 +539,16 @@ def send_test_email_notification(payload: Optional[TestEmailPayload] = None):
     """Sends a sample flight schedule update email to the designated recipient."""
     recipient = payload.recipient if payload else None
     return email_service.send_test_email(recipient=recipient)
+
+
+@app.post("/api/v1/emails/send-awb/{awb}", tags=["Email Notifications"])
+def send_awb_email_update(awb: str, payload: Optional[TestEmailPayload] = None):
+    """Generates and dispatches the latest single-thread tracking update email for an AWB."""
+    recipient = payload.recipient if payload else None
+    res = email_service.send_update_for_awb(awb=awb, recipient=recipient)
+    if res.get("status") == "ERROR":
+        raise HTTPException(status_code=404, detail=res.get("error", "Failed to send email"))
+    return res
 
 
 @app.get("/api/v1/emails/{email_id}", tags=["Email Notifications"])

@@ -324,8 +324,12 @@ class SafeChunkedTracker:
                 "info",
             )
 
+            consecutive_net_failures = 0
+            failed_prefixes_streak = set()
+            aborted_reason: Optional[str] = None
+
             for idx, chunk in enumerate(chunks, start=1):
-                if self._stop_event.is_set():
+                if self._stop_event.is_set() or aborted_reason:
                     break
 
                 with self._lock:
@@ -336,10 +340,11 @@ class SafeChunkedTracker:
                 self._add_log(f"Chunk {idx}/{len(chunks)}", f"Starting chunk with {len(chunk)} AWBs (human-paced 1 worker)...", "info")
 
                 for item in chunk:
-                    if self._stop_event.is_set():
+                    if self._stop_event.is_set() or aborted_reason:
                         break
                     awb_str = item.get("awb_no") or item.get("awb_clean")
                     clean_k = item.get("awb_clean")
+                    prefix = (clean_k or "")[:3]
                     with self._lock:
                         self.progress["current_awb"] = awb_str
 
@@ -361,9 +366,44 @@ class SafeChunkedTracker:
                                 reason = upserted.get("status_detail") or f"Carrier returned {st}"
                                 self.ledger.mark_unreachable_reason(clean_k, reason)
                                 self._add_log(f"AWB {awb_str}", f"Moved to Table 3 ({st}): {reason}", "warning")
+
+                                reason_lower = reason.lower()
+                                if "not allowed by policy" in reason_lower:
+                                    aborted_reason = (
+                                        "Outbound network requests are blocked by an egress/sandbox/proxy policy "
+                                        "('not allowed by policy'). Restart server outside restricted proxy/sandbox."
+                                    )
+                                    self._add_log("Network Policy Block", aborted_reason, "error")
+                                    break
+
+                                is_net_or_403 = any(
+                                    tok in reason_lower
+                                    for tok in ("403", "forbidden", "failed to fetch", "network error", "unreachable", "proxy", "timed out")
+                                )
+                                if is_net_or_403:
+                                    consecutive_net_failures += 1
+                                    if prefix:
+                                        failed_prefixes_streak.add(prefix)
+                                    if consecutive_net_failures >= 5 and len(failed_prefixes_streak) >= 3:
+                                        aborted_reason = (
+                                            f"Aborted early: {consecutive_net_failures} consecutive network/403 failures "
+                                            f"across {len(failed_prefixes_streak)} different airlines ({', '.join(sorted(failed_prefixes_streak))}). "
+                                            "Check internet, VPN/proxy, or IP block before retrying."
+                                        )
+                                        self._add_log("Circuit Guard Aborted", aborted_reason, "error")
+                                        break
+                                else:
+                                    consecutive_net_failures = 0
+                                    failed_prefixes_streak.clear()
                             elif st == "DELIVERED":
+                                consecutive_net_failures = 0
+                                failed_prefixes_streak.clear()
                                 self._add_log(f"AWB {awb_str}", "DELIVERED -> Moved to Table 2 Report.", "success")
                             else:
+                                # Only reset streak if it actually made a live call (not instant cache hit)
+                                if (getattr(rec, "execution_time_sec", 0.0) or 0.0) >= 0.1:
+                                    consecutive_net_failures = 0
+                                    failed_prefixes_streak.clear()
                                 self._add_log(f"AWB {awb_str}", f"Updated status: {st}", "info")
                     except Exception as awb_err:
                         reason = f"Tracking exception: {str(awb_err)[:120]}"
@@ -371,7 +411,7 @@ class SafeChunkedTracker:
                         self._add_log(f"AWB {awb_str}", reason, "error")
 
                 # Cooldown between chunks (random 2-7 min)
-                if idx < len(chunks) and not self._stop_event.is_set():
+                if idx < len(chunks) and not self._stop_event.is_set() and not aborted_reason:
                     wait_sec = random.randint(min_delay_sec, max_delay_sec)
                     with self._lock:
                         self.current_step = f"STEP_4_COOLDOWN_AFTER_CHUNK_{idx}"
@@ -392,7 +432,11 @@ class SafeChunkedTracker:
                         time.sleep(1)
 
             with self._lock:
-                self.current_step = "STOPPED" if self._stop_event.is_set() else "COMPLETED"
+                if aborted_reason:
+                    self.current_step = "PAUSED_NETWORK_BLOCKED"
+                    self.progress["last_error"] = aborted_reason
+                else:
+                    self.current_step = "STOPPED" if self._stop_event.is_set() else "COMPLETED"
                 self.progress["current_awb"] = None
                 self.progress["next_chunk_in_sec"] = 0
                 self.progress["finished_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -400,7 +444,7 @@ class SafeChunkedTracker:
                 "Finished",
                 f"Safe tracking {self.current_step.lower()}: {self.progress['completed_awbs']} processed, "
                 f"{self.progress['delivered_moved']} delivered, {self.progress['unreachable_moved']} moved to Table 3.",
-                "success",
+                "error" if aborted_reason else "success",
             )
         except Exception as e:
             logger.error(f"[SafeRunner] Fatal error: {e}", exc_info=True)
