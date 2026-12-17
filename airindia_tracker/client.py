@@ -37,7 +37,7 @@ logger = logging.getLogger("airindia_tracker")
 class AirIndiaCargoClient:
     """Client for tracking Air India Cargo shipments via iCargo Neo portal."""
 
-    def __init__(self, timeout: int = 15):
+    def __init__(self, timeout: int = 35):
         self.timeout = timeout
         self.session = requests.Session()
         self.id_token: Optional[str] = None

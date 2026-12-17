@@ -24,7 +24,7 @@ logger = logging.getLogger("lufthansa_tracker")
 class LufthansaCargoClient:
     """Client for tracking Lufthansa Cargo shipments."""
 
-    def __init__(self, timeout: int = 15):
+    def __init__(self, timeout: int = 30):
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({
@@ -73,9 +73,9 @@ class LufthansaCargoClient:
         """Stealth Playwright fallback when Lufthansa Cargo WAF returns 403 to plain requests."""
         from bulk_tracker.browser_manager import BrowserManager
 
-        with BrowserManager.launch_stealth_page(headless=True, timeout_ms=30000) as (page, ctx, _browser):
+        with BrowserManager.launch_stealth_page(headless=True, timeout_ms=45000) as (page, ctx, _browser):
             try:
-                nav_resp = page.goto("https://www.lufthansa-cargo.com/en/eservices/etracking", wait_until="load", timeout=25000)
+                nav_resp = page.goto("https://www.lufthansa-cargo.com/en/eservices/etracking", wait_until="load", timeout=40000)
                 if nav_resp is not None and nav_resp.status == 403:
                     raise RuntimeError("Lufthansa Cargo landing page blocked in stealth browser (HTTP 403).")
                 try:
@@ -129,8 +129,10 @@ class LufthansaCargoClient:
                         )
                         result = {"status": api_resp.status, "text": api_resp.text()}
                         break
-                    except Exception:
-                        raise eval_err
+                    except Exception as ctx_err:
+                        raise RuntimeError(
+                            f"Lufthansa stealth fetch failed ({eval_err}); context request also failed: {ctx_err}"
+                        ) from eval_err
 
             if result is None and last_err:
                 raise last_err
@@ -177,7 +179,13 @@ class LufthansaCargoClient:
         dest = awb_details.get("destinationAirport") or {}
         pcs_info = awb_details.get("piecesInformation") or {}
         product_info = awb_details.get("product") or {}
-        latest_event = awb_details.get("latestEvent") or "UNKNOWN"
+        raw_latest = (awb_details.get("latestEvent") or "").strip().upper()
+        if not raw_latest or raw_latest == "UNKNOWN":
+            for sh_item in data.get("statusHistories") or []:
+                ev_code = (sh_item.get("cargoEventType") or "").strip().upper()
+                if ev_code:
+                    raw_latest = ev_code
+        latest_event = raw_latest or "UNKNOWN"
 
         # Last event message descriptor
         last_desc = awb_details.get("lastEventMessageDescriptor") or {}

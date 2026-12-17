@@ -452,7 +452,9 @@ class CarrierDataNormalizer:
         elif any(phrase in err_lower for phrase in ("unsupported", "skip", "not in supported")):
             status = "SKIPPED"
         elif any(phrase in err_lower for phrase in (
-            "not found", "could not find", "not available", "no result", "does not exist", "no matching"
+            "not found", "could not find", "could not be found", "not been found",
+            "not registered in carrier", "invalid test number",
+            "not available", "no result", "does not exist", "no matching"
         )):
             status = "NOT_FOUND"
         elif any(phrase in err_lower for phrase in (

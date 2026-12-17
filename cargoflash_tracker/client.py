@@ -75,6 +75,54 @@ class CargoFlashClient:
         full_digits = f"{prefix}{serial}"
         return prefix, serial, formatted, full_digits
 
+    def _fetch_via_stealth_browser(self, api_url: str, portal_ref: str) -> str:
+        """Stealth Playwright fallback when Cargo Flash WCF endpoint returns HTTP 403."""
+        from bulk_tracker.browser_manager import BrowserManager
+
+        with BrowserManager.launch_stealth_page(headless=True, timeout_ms=30000) as (page, ctx, _browser):
+            try:
+                page.goto(portal_ref, wait_until="domcontentloaded", timeout=25000)
+                page.wait_for_timeout(1500)
+            except Exception as nav_err:
+                nav_msg = str(nav_err)
+                if any(tok in nav_msg for tok in ("ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED", "ERR_PROXY_", "ERR_INTERNET_DISCONNECTED", "ERR_ACCESS_DENIED", "ERR_TUNNEL_")):
+                    raise CargoFlashTrackingError(f"Cargo Flash portal unreachable in browser: {nav_msg}") from nav_err
+
+            try:
+                result = page.evaluate(
+                    """async (targetUrl) => {
+                        const res = await fetch(targetUrl, {
+                            method: 'GET',
+                            headers: { 'Accept': 'application/json, text/javascript, */*; q=0.01' },
+                            credentials: 'include'
+                        });
+                        return { status: res.status, text: await res.text() };
+                    }""",
+                    api_url,
+                )
+            except Exception as eval_err:
+                try:
+                    api_resp = ctx.request.get(
+                        api_url,
+                        headers={
+                            "Referer": portal_ref,
+                            "Accept": "application/json, text/javascript, */*; q=0.01",
+                        },
+                        timeout=15000,
+                    )
+                    result = {"status": api_resp.status, "text": api_resp.text()}
+                except Exception as ctx_err:
+                    raise CargoFlashTrackingError(
+                        f"Cargo Flash stealth fallback failed ({eval_err}); context request failed: {ctx_err}"
+                    ) from eval_err
+
+            status_code = int((result or {}).get("status") or 0)
+            if status_code != 200:
+                raise CargoFlashTrackingError(
+                    f"Cargo Flash portal blocked even in stealth browser (HTTP {status_code})."
+                )
+            return result.get("text") or ""
+
     def track(
         self,
         awb_input: str,
@@ -115,7 +163,12 @@ class CargoFlashClient:
             with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
                 content = resp.read().decode("utf-8", errors="ignore")
         except Exception as e:
-            raise CargoFlashTrackingError(f"Network error querying Cargo Flash portal: {e}") from e
+            err_str = str(e)
+            if "403" in err_str and "not allowed by policy" not in err_str.lower():
+                logger.warning(f"CargoFlash API returned 403 for {formatted_awb}; attempting stealth browser fallback.")
+                content = self._fetch_via_stealth_browser(url, portal_ref)
+            else:
+                raise CargoFlashTrackingError(f"Network error querying Cargo Flash portal: {e}") from e
 
         try:
             parsed = json.loads(content)

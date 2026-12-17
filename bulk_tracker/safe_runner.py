@@ -352,6 +352,15 @@ class SafeChunkedTracker:
                         summary = tracker.track_batch([awb_str])
                         if summary.records:
                             rec = summary.records[0]
+                            raw_detail_lower = (getattr(rec, "status_detail", None) or "").lower()
+                            if "not allowed by policy" in raw_detail_lower:
+                                aborted_reason = (
+                                    "Outbound network requests are blocked by an egress/sandbox/proxy policy "
+                                    "('not allowed by policy'). Restart server outside restricted proxy/sandbox."
+                                )
+                                self._add_log("Network Policy Block", aborted_reason, "error")
+                                break
+
                             upserted = self.ledger.upsert_record(rec)
                             st = (upserted.get("status") or "").upper()
                             with self._lock:
@@ -455,3 +464,74 @@ class SafeChunkedTracker:
         finally:
             with self._lock:
                 self.is_running = False
+
+    def self_heal_failing_awbs(self, max_awbs: int = 25) -> Dict[str, Any]:
+        """
+        Smart self-healing recovery pass:
+        Retries AWBs currently flagged in get_carrier_fetch_problems() using
+        multi-source fallback (Direct API -> Stealth Browser -> ParcelsApp Aggregator).
+        Never generates or stores fake data.
+        """
+        problems = self.ledger.get_carrier_fetch_problems()
+        target_awbs: List[str] = []
+        seen = set()
+        for p in problems:
+            for a in p.get("awbs") or []:
+                awb = (a.get("awb_no") or "").strip()
+                if awb and awb not in seen:
+                    seen.add(awb)
+                    target_awbs.append(awb)
+                if len(target_awbs) >= max_awbs:
+                    break
+            if len(target_awbs) >= max_awbs:
+                break
+
+        if not target_awbs:
+            return {
+                "status": "success",
+                "attempted": 0,
+                "recovered": 0,
+                "still_failing": 0,
+                "aborted_reason": None,
+                "details": [],
+            }
+
+        tracker = BulkCargoTracker(max_global_workers=1, max_domain_workers=1, safe_mode=True)
+        recovered = 0
+        still_failing = 0
+        aborted_reason: Optional[str] = None
+        details: List[Dict[str, Any]] = []
+
+        for awb in target_awbs:
+            summary = tracker.track_batch([awb])
+            if not summary.records:
+                still_failing += 1
+                continue
+            rec = summary.records[0]
+            detail_lower = (rec.status_detail or "").lower()
+            if "not allowed by policy" in detail_lower:
+                aborted_reason = (
+                    "Outbound network blocked by egress/sandbox policy ('not allowed by policy'). "
+                    "Run server outside restricted proxy/sandbox."
+                )
+                self._add_log("Self-Heal Aborted", aborted_reason, "error")
+                break
+
+            st = (rec.status or "").upper()
+            if st not in ("ERROR", "UNREACHABLE", "UNKNOWN"):
+                self.ledger.upsert_record(rec)
+                recovered += 1
+                self._add_log("Self-Heal Recovered", f"AWB {awb} healed -> {st}", "success")
+                details.append({"awb": awb, "status": st, "healed": True})
+            else:
+                still_failing += 1
+                details.append({"awb": awb, "status": st, "healed": False, "reason": rec.status_detail})
+
+        return {
+            "status": "paused_network_blocked" if aborted_reason else "success",
+            "attempted": len(details),
+            "recovered": recovered,
+            "still_failing": still_failing,
+            "aborted_reason": aborted_reason,
+            "details": details,
+        }

@@ -697,6 +697,7 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
         message_id: Optional[str] = None,
         in_reply_to: Optional[str] = None,
         references_header: Optional[str] = None,
+        skip_smtp: bool = False,
     ) -> Dict[str, Any]:
         """
         Dispatches email to recipient (live SMTP if configured, else logged/simulated)
@@ -752,8 +753,12 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
         if not smtp_from or (smtp_from == "info@hnonefreight.com" and smtp_user and smtp_user != "info@hnonefreight.com"):
             smtp_from = smtp_user or "info@hnonefreight.com"
 
-        # Check if live SMTP is configured
-        if smtp_host and smtp_user:
+        # Check if live SMTP is configured and auto-send is not disabled
+        if skip_smtp:
+            status = "SIMULATED"
+            error_msg = "Logged to Emails thread only (Gmail auto-send is OFF)."
+            logger.info(f"Email thread logged locally (SMTP auto-send OFF) for AWB {awb_no} (Thread #{thread_seq})")
+        elif smtp_host and smtp_user:
             try:
                 msg = MIMEMultipart("related")
                 msg["Subject"] = subject
@@ -905,8 +910,7 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
         discrepancy_msg: Optional[str] = None,
     ):
         cfg = self.get_config()
-        if not cfg.get("enabled", True):
-            return
+        auto_send_enabled = bool(cfg.get("enabled", True))
 
         awb_clean = getattr(record, "awb_clean", None) or (record.awb or "").replace("-", "").replace(" ", "")
         awb_no = record.awb or record.raw_input
@@ -997,6 +1001,7 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
             body_html=content["body_html"],
             update_hash=update_hash,
             thread_seq=thread_seq,
+            skip_smtp=not auto_send_enabled,
         )
 
     def get_thread_history(self, awb_clean: str) -> List[Dict[str, Any]]:
@@ -1268,13 +1273,13 @@ Website : {cfg.get('company_website', 'www.hnonefreight.com')}
         u_type = "DELIVERED" if st_upper == "DELIVERED" else "STATUS_CHANGE"
         summary = row.get("direction_transition") or f"Status: {rec.status}"
         content = self.generate_email_content(rec, u_type, summary)
-        return self.send_email(
+        return self.dispatch_email(
             awb_clean=clean,
             awb_no=rec.awb,
             carrier_name=rec.carrier_name,
+            subject=content["subject"],
             update_type=u_type,
             change_summary=summary,
-            subject=content["subject"],
             body_text=content["body_text"],
             body_html=content["body_html"],
             recipient=recipient,

@@ -213,6 +213,7 @@ class MasterLedgerManager:
                 ("is_delayed_24h", "INTEGER DEFAULT 0"),
                 ("discrepancy_flag", "INTEGER DEFAULT 0"),
                 ("last_airline_tracked_at", "TEXT"),
+                ("alert_ack_at", "TEXT"),
             ]
             for col_name, col_type in migrations:
                 if col_name not in existing_cols:
@@ -807,7 +808,8 @@ class MasterLedgerManager:
                 SELECT a.*, m.status AS current_status, m.source AS origin, m.destination AS destination
                 FROM shipment_alerts a
                 INNER JOIN master_awb_ledger m ON a.awb_clean = m.awb_clean
-                WHERE UPPER(COALESCE(m.status, '')) NOT IN ('DELIVERED', 'CANCELLED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
+                WHERE a.is_dismissed = 0
+                  AND UPPER(COALESCE(m.status, '')) NOT IN ('DELIVERED', 'CANCELLED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                   AND NOT (a.alert_type = 'STUCK_24H' AND UPPER(COALESCE(m.status, '')) IN ('BOOKED', 'ARRIVED', 'NOTIFIED'))
                   AND a.id IN (
                       SELECT MAX(id) FROM shipment_alerts GROUP BY awb_clean, alert_type
@@ -848,8 +850,13 @@ class MasterLedgerManager:
                 return False
             awb_clean = row["awb_clean"]
             alert_type = row["alert_type"]
+            now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cur = conn.execute("DELETE FROM shipment_alerts WHERE id = ?", (alert_id,))
             if awb_clean:
+                conn.execute(
+                    "UPDATE master_awb_ledger SET alert_ack_at = ? WHERE awb_clean = ?",
+                    (now_iso, awb_clean),
+                )
                 if alert_type == "STUCK_24H":
                     rem = conn.execute(
                         "SELECT COUNT(*) FROM shipment_alerts WHERE awb_clean = ? AND alert_type = 'STUCK_24H'",
@@ -956,15 +963,26 @@ class MasterLedgerManager:
                 SELECT awb_clean, awb_no, iata_prefix, carrier_name, status,
                        status_detail, latest_activity, last_updated_at
                 FROM master_awb_ledger
-                WHERE UPPER(status) IN ('ERROR', 'UNREACHABLE', 'NOT_FOUND')
-                   OR UPPER(COALESCE(latest_activity, '')) LIKE '%UNKNOWN%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%REQUIRES LOGIN%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%NOT BEEN FOUND%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%CAPTCHA%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%BLOCKED%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%TIMED OUT%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%TIMEOUT%'
-                   OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%FAILED%'
+                WHERE awb_clean NOT LIKE '%99999999'
+                  AND UPPER(status) NOT IN ('NOT_FOUND', 'PENDING')
+                  AND UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) NOT LIKE '%INVALID TEST NUMBER%'
+                  AND UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) NOT LIKE '%COULD NOT FIND%'
+                  AND UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) NOT LIKE '%COULD NOT BE FOUND%'
+                  AND UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) NOT LIKE '%NOT BEEN FOUND%'
+                  AND UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) NOT LIKE '%NOT REGISTERED IN CARRIER%'
+                  AND (
+                      UPPER(status) IN ('ERROR', 'UNREACHABLE', 'UNKNOWN')
+                      OR (
+                          UPPER(status) NOT IN ('DELIVERED', 'IN_TRANSIT', 'DEPARTED', 'ARRIVED', 'BOOKED', 'ACCEPTED', 'NOTIFIED', 'CANCELLED', 'SKIPPED')
+                          AND UPPER(COALESCE(latest_activity, '')) LIKE '%UNKNOWN%'
+                      )
+                      OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%REQUIRES LOGIN%'
+                      OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%CAPTCHA%'
+                      OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%BLOCKED%'
+                      OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%TIMED OUT%'
+                      OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%TIMEOUT%'
+                      OR UPPER(COALESCE(latest_activity, '') || ' ' || COALESCE(status_detail, '')) LIKE '%FAILED%'
+                  )
                 ORDER BY last_updated_at DESC
                 """
             ).fetchall()
@@ -1020,6 +1038,81 @@ class MasterLedgerManager:
         return sorted(grouped.values(), key=lambda x: (0 if x["severity"] == "P0" else 1, -x["failing_count"]))
 
     @sqlite_retry()
+    def get_problem_issue_breakdown(self) -> Dict[str, Any]:
+        """Returns exact AWB counts per issue type and business fleet health across master_awb_ledger."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT awb_clean, status, status_detail, latest_activity, is_delayed_24h
+                FROM master_awb_ledger
+                """
+            ).fetchall()
+
+        counts = {
+            "total_tracked_awbs": len(rows),
+            "delivered_awbs": 0,
+            "active_transit_awbs": 0,
+            "pending_requeue_awbs": 0,
+            "anti_bot_blocked": 0,
+            "timeout_unreachable": 0,
+            "scraper_error": 0,
+            "parser_unknown": 0,
+            "not_found_invalid": 0,
+            "unsupported_skipped": 0,
+            "delayed_24h": 0,
+            "total_quarantine": 0,
+        }
+        healthy_statuses = {"DELIVERED", "IN_TRANSIT", "DEPARTED", "ARRIVED", "BOOKED", "ACCEPTED", "NOTIFIED", "PENDING"}
+        supported_clean = 0
+
+        for r in rows:
+            st = (r["status"] or "").upper()
+            combined = f"{st} {r['latest_activity'] or ''} {r['status_detail'] or ''}".upper()
+            if r["is_delayed_24h"]:
+                counts["delayed_24h"] += 1
+            if st == "DELIVERED":
+                counts["delivered_awbs"] += 1
+            elif st in ("IN_TRANSIT", "DEPARTED", "ARRIVED", "BOOKED", "ACCEPTED", "NOTIFIED"):
+                counts["active_transit_awbs"] += 1
+            elif st == "PENDING":
+                counts["pending_requeue_awbs"] += 1
+
+            if st in healthy_statuses:
+                supported_clean += 1
+            elif st == "SKIPPED":
+                counts["unsupported_skipped"] += 1
+                counts["total_quarantine"] += 1
+            elif (
+                st == "NOT_FOUND"
+                or "99999999" in (r["awb_clean"] or "")
+                or any(k in combined for k in ("COULD NOT FIND", "COULD NOT BE FOUND", "NOT BEEN FOUND", "NOT REGISTERED IN CARRIER", "INVALID TEST NUMBER"))
+            ):
+                counts["not_found_invalid"] += 1
+                counts["total_quarantine"] += 1
+            elif st in ("ERROR", "UNREACHABLE", "UNKNOWN"):
+                counts["total_quarantine"] += 1
+                if any(k in combined for k in ("CAPTCHA", "BLOCKED", "403", "PERIMETERX")):
+                    counts["anti_bot_blocked"] += 1
+                elif any(k in combined for k in ("TIMEOUT", "TIMED OUT")) or st == "UNREACHABLE":
+                    counts["timeout_unreachable"] += 1
+                elif "UNKNOWN" in combined:
+                    counts["parser_unknown"] += 1
+                else:
+                    counts["scraper_error"] += 1
+
+        supported_total = max(0, counts["total_tracked_awbs"] - counts["unsupported_skipped"])
+        counts["supported_clean_awbs"] = supported_clean
+        counts["supported_total_awbs"] = supported_total
+        counts["fleet_health_pct"] = round((supported_clean / supported_total) * 100, 1) if supported_total > 0 else 100.0
+        counts["total_active_failing"] = (
+            counts["anti_bot_blocked"]
+            + counts["timeout_unreachable"]
+            + counts["scraper_error"]
+            + counts["parser_unknown"]
+        )
+        return counts
+
+    @sqlite_retry()
     def evaluate_stagnant_shipments(self, threshold_hours: float = 24.0) -> int:
         """Flags active airline-custody shipments (excluding BOOKED & DELIVERED) stagnant past SLA."""
         now_dt = datetime.now()
@@ -1029,12 +1122,14 @@ class MasterLedgerManager:
             rows = conn.execute(
                 """
                 SELECT awb_clean, awb_no, carrier_name, status, status_detail, latest_location, latest_activity,
-                       flight_code, source, destination, first_tracked_at, status_changed_at, is_delayed_24h
+                       flight_code, source, destination, first_tracked_at, status_changed_at, is_delayed_24h, alert_ack_at
                 FROM master_awb_ledger
                 WHERE UPPER(status) NOT IN ('DELIVERED', 'CANCELLED', 'ARRIVED', 'NOTIFIED', 'BOOKED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND', 'PENDING')
                 """
             ).fetchall()
             for r in rows:
+                if r["alert_ack_at"]:
+                    continue
                 if is_effectively_delivered(r["status"], r["latest_activity"], r["status_detail"]):
                     conn.execute(
                         "UPDATE master_awb_ledger SET status = 'DELIVERED', is_delayed_24h = 0 WHERE awb_clean = ?",
@@ -1323,10 +1418,30 @@ class MasterLedgerManager:
                 source = CASE WHEN excluded.source != '---' THEN excluded.source ELSE master_awb_ledger.source END,
                 destination = CASE WHEN excluded.destination != '---' THEN excluded.destination ELSE master_awb_ledger.destination END,
                 direction_transition = excluded.direction_transition,
-                status = excluded.status,
-                status_detail = excluded.status_detail,
-                latest_activity = excluded.latest_activity,
-                latest_location = excluded.latest_location,
+                status = CASE
+                    WHEN excluded.status IN ('ERROR', 'UNREACHABLE')
+                         AND UPPER(COALESCE(master_awb_ledger.status, '')) IN ('DELIVERED', 'IN_TRANSIT', 'DEPARTED', 'ARRIVED', 'BOOKED', 'ACCEPTED', 'NOTIFIED')
+                    THEN master_awb_ledger.status
+                    ELSE excluded.status
+                END,
+                status_detail = CASE
+                    WHEN excluded.status IN ('ERROR', 'UNREACHABLE')
+                         AND UPPER(COALESCE(master_awb_ledger.status, '')) IN ('DELIVERED', 'IN_TRANSIT', 'DEPARTED', 'ARRIVED', 'BOOKED', 'ACCEPTED', 'NOTIFIED')
+                    THEN master_awb_ledger.status_detail
+                    ELSE excluded.status_detail
+                END,
+                latest_activity = CASE
+                    WHEN excluded.status IN ('ERROR', 'UNREACHABLE')
+                         AND UPPER(COALESCE(master_awb_ledger.status, '')) IN ('DELIVERED', 'IN_TRANSIT', 'DEPARTED', 'ARRIVED', 'BOOKED', 'ACCEPTED', 'NOTIFIED')
+                    THEN master_awb_ledger.latest_activity
+                    ELSE excluded.latest_activity
+                END,
+                latest_location = CASE
+                    WHEN excluded.status IN ('ERROR', 'UNREACHABLE')
+                         AND UPPER(COALESCE(master_awb_ledger.status, '')) IN ('DELIVERED', 'IN_TRANSIT', 'DEPARTED', 'ARRIVED', 'BOOKED', 'ACCEPTED', 'NOTIFIED')
+                    THEN master_awb_ledger.latest_location
+                    ELSE excluded.latest_location
+                END,
                 last_updated_at = excluded.last_updated_at,
                 last_airline_tracked_at = excluded.last_airline_tracked_at,
                 tracked_count = master_awb_ledger.tracked_count + 1,
@@ -1335,7 +1450,8 @@ class MasterLedgerManager:
                 baseline_weight_kg = COALESCE(excluded.baseline_weight_kg, master_awb_ledger.baseline_weight_kg),
                 status_changed_at = excluded.status_changed_at,
                 is_delayed_24h = excluded.is_delayed_24h,
-                discrepancy_flag = excluded.discrepancy_flag;
+                discrepancy_flag = excluded.discrepancy_flag,
+                alert_ack_at = NULL;
             """, (
                 clean_key, record.awb, customer, pkg_pieces, pkg_display,
                 gross_wt, vol_wt, iata_display, prefix, record.carrier_name, carrier_code,
@@ -1587,7 +1703,13 @@ class MasterLedgerManager:
         with self._get_connection() as conn:
             total = conn.execute("SELECT COUNT(*) FROM master_awb_ledger;").fetchone()[0]
             delivered = conn.execute("SELECT COUNT(*) FROM master_awb_ledger WHERE status = 'DELIVERED';").fetchone()[0]
-            active_on_way = conn.execute("SELECT COUNT(*) FROM master_awb_ledger WHERE status != 'DELIVERED';").fetchone()[0]
+            quarantined_statuses = ("CANCELLED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND")
+            active_on_way = conn.execute(
+                "SELECT COUNT(*) FROM master_awb_ledger WHERE status NOT IN ('DELIVERED', 'CANCELLED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND');"
+            ).fetchone()[0]
+            quarantined = conn.execute(
+                "SELECT COUNT(*) FROM master_awb_ledger WHERE status IN ('CANCELLED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND');"
+            ).fetchone()[0]
             transit = conn.execute("SELECT COUNT(*) FROM master_awb_ledger WHERE status IN ('IN_TRANSIT', 'DEPARTED');").fetchone()[0]
             arrived = conn.execute("SELECT COUNT(*) FROM master_awb_ledger WHERE status = 'ARRIVED';").fetchone()[0]
             not_found = conn.execute("SELECT COUNT(*) FROM master_awb_ledger WHERE status = 'NOT_FOUND';").fetchone()[0]
@@ -1600,6 +1722,7 @@ class MasterLedgerManager:
                 "total_records": total,
                 "delivered": delivered,
                 "active_on_the_way": active_on_way,
+                "quarantined": quarantined,
                 "in_transit": transit,
                 "arrived": arrived,
                 "not_found": not_found,
@@ -2170,7 +2293,7 @@ class MasterLedgerManager:
         self,
         search: Optional[str] = None,
         sheet_filter: Optional[str] = None,
-        limit: int = 2000,
+        limit: int = 50000,
     ) -> Dict[str, Any]:
         """
         Returns the two lifecycle tables + rich KPIs:
@@ -2254,10 +2377,14 @@ class MasterLedgerManager:
                     "label": r.get("source_sheet_label") or sid[:8],
                     "active_count": 0,
                     "delivered_count": 0,
+                    "unreachable_count": 0,
                     "new_today_count": 0,
                 }
-            if (r.get("status") or "").upper() == "DELIVERED":
+            r_status = (r.get("status") or "").upper()
+            if r_status == "DELIVERED":
                 per_sheet[sid]["delivered_count"] += 1
+            elif r_status in ("CANCELLED", "SKIPPED", "UNREACHABLE", "ERROR", "NOT_FOUND"):
+                per_sheet[sid]["unreachable_count"] += 1
             else:
                 per_sheet[sid]["active_count"] += 1
             if r.get("added_via") == "sheet" and r.get("sheet_added_date") == today_str:
@@ -2297,7 +2424,7 @@ class MasterLedgerManager:
 
         with self._get_connection() as conn:
             rows = conn.execute(
-                "SELECT awb_clean, awb_no, status FROM master_awb_ledger WHERE status NOT IN ('DELIVERED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND');"
+                "SELECT awb_clean, awb_no, status FROM master_awb_ledger WHERE status NOT IN ('DELIVERED', 'CANCELLED', 'SKIPPED', 'UNREACHABLE', 'ERROR', 'NOT_FOUND');"
             ).fetchall()
 
             for row in rows:

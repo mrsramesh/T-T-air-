@@ -2298,12 +2298,38 @@
 
             <!-- Per-Airline Data Fetch & Login Problems (Tech Team Action) -->
             <div class="card" style="margin-bottom:16px;">
-                <div class="card-header" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                <div class="card-header" style="justify-content:space-between; flex-wrap:wrap; gap:12px; align-items:center;">
                     <div>
                         <div class="card-title">Per-Airline Data Fetch &amp; Login Problems (Tech Team)</div>
-                        <div style="font-size:12px; color:var(--text-secondary);">Airlines where tracking data could not be retrieved (Requires Login / Not Found / UNKNOWN / Blocked / Timeout).</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">Real-time scraper, anti-bot, timeout &amp; auth diagnostics across all 13 supported airlines.</div>
                     </div>
-                    <span id="carrierFetchCountBadge" class="badge badge-rose">0 Carriers Affected</span>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:0 0 auto;">
+                        <select id="carrierReasonFilter" class="select" style="width:auto; min-width:155px;" onchange="loadSystemProblems()">
+                            <option value="ALL">All Issue Types</option>
+                            <option value="anti_bot">Anti-Bot / Blocked</option>
+                            <option value="timeout">Timeout / Unreachable</option>
+                            <option value="scraper_error">Scraper Fetch Error</option>
+                            <option value="unknown">Parser UNKNOWN</option>
+                        </select>
+                        <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
+                            <option value="ALL">All 13 Airlines</option>
+                            <option value="020">020 (Lufthansa)</option>
+                            <option value="065">065 (Saudia)</option>
+                            <option value="077">077 (EgyptAir)</option>
+                            <option value="098">098 (Air India)</option>
+                            <option value="125">125 (British Airways)</option>
+                            <option value="157">157 (Qatar)</option>
+                            <option value="176">176 (Emirates)</option>
+                            <option value="229">229 (Kuwait)</option>
+                            <option value="235">235 (Turkish)</option>
+                            <option value="312">312 (IndiGo)</option>
+                            <option value="607">607 (Etihad)</option>
+                            <option value="703">703 (Neos)</option>
+                            <option value="932">932 (Virgin)</option>
+                        </select>
+                        <button id="selfHealBtn" class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="runSelfHealProblems()" title="Automatically retry failing AWBs using multi-source real-data fallback">⚡ Self-Heal Failing AWBs</button>
+                        <span id="carrierFetchCountBadge" class="badge badge-rose" style="white-space:nowrap;">0 Carriers Affected</span>
+                    </div>
                 </div>
                 <div class="table-wrap">
                     <table class="data-table">
@@ -2325,16 +2351,22 @@
 
             <div class="card">
                 <div class="filter-bar">
+                    <input type="text" id="problemSearchInput" class="input search-box" placeholder="Search problem, AWB, or module..." oninput="renderProblemsList()" />
                     <select id="problemCategoryFilter" class="select filter-select" onchange="renderProblemsList()">
                         <option value="ALL">All Categories</option>
                         <option value="runtime">Live Runtime Issues</option>
-                        <option value="architecture">Architecture & Scraper Risks</option>
+                        <option value="architecture">Architecture &amp; Scraper Risks</option>
                     </select>
                     <select id="problemSeverityFilter" class="select filter-select" onchange="renderProblemsList()">
                         <option value="ALL">All Severities</option>
                         <option value="P0">P0 — Critical</option>
                         <option value="P1">P1 — High</option>
                         <option value="P2">P2 — Medium</option>
+                    </select>
+                    <select id="problemStatusFilter" class="select filter-select" onchange="renderProblemsList()">
+                        <option value="OPEN_ONLY">Open / Active Risks</option>
+                        <option value="ALL">All Statuses</option>
+                        <option value="MITIGATED">Mitigated Only</option>
                     </select>
                 </div>
                 <div id="problemsList" class="stack"></div>
@@ -3699,11 +3731,13 @@
             });
             document.getElementById('t3CountBadge').textContent = t3.length;
             const t3Skipped = t3.filter(r => (r.status || '').toUpperCase() === 'SKIPPED').length;
-            const t3Err = t3.length - t3Skipped;
+            const t3NotFound = t3.filter(r => (r.status || '').toUpperCase() === 'NOT_FOUND').length;
+            const t3Err = t3.filter(r => ['ERROR', 'UNREACHABLE'].includes((r.status || '').toUpperCase())).length;
             document.getElementById('t3Kpis').innerHTML = `
                 <div class="kpi-card compact"><div class="kpi-label">Total Quarantined</div><div class="kpi-value" style="color:var(--rose)">${t3.length}</div></div>
                 <div class="kpi-card compact"><div class="kpi-label">Unsupported Prefix</div><div class="kpi-value">${t3Skipped}</div></div>
-                <div class="kpi-card compact"><div class="kpi-label">Portal / Net Error</div><div class="kpi-value">${t3Err}</div></div>
+                <div class="kpi-card compact"><div class="kpi-label">Not Found / Invalid</div><div class="kpi-value" style="color:var(--amber)">${t3NotFound}</div></div>
+                <div class="kpi-card compact"><div class="kpi-label">Portal / Net Error</div><div class="kpi-value" style="color:${t3Err > 0 ? 'var(--rose)' : 'var(--emerald)'}">${t3Err}</div></div>
             `;
             document.getElementById('t3Body').innerHTML = t3.length
                 ? t3.slice(0, 300).map(r => `
@@ -3711,7 +3745,7 @@
                         <td class="mono" style="font-weight:600;">${escHtml(r.awb_no || '-')}</td>
                         <td>${escHtml(r.carrier_name || '-')}</td>
                         <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
-                        <td style="max-width:300px; font-size:12px;">${escHtml(r.direction_transition || r.last_error || '-')}</td>
+                        <td style="max-width:320px; font-size:12px;" title="${escHtml(r.status_detail || r.latest_activity || '')}">${escHtml(r.status_detail || r.latest_activity || r.last_error || (r.direction_transition && !r.direction_transition.includes('--- → ---') ? r.direction_transition : '') || '-')}</td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
                         <td><button class="btn btn-secondary btn-sm" onclick="retryUnreachable('${escHtml(r.awb_clean || r.awb_no)}')">Retry</button></td>
                     </tr>
@@ -3809,6 +3843,37 @@
             }
         }
 
+        function renderSafePlanGrid(p) {
+            if (!p) return;
+            const grid = document.getElementById('safePlanGrid');
+            if (!grid) return;
+
+            let bypassBtnHtml = '';
+            if (p.skipped_cooldown_6h > 0) {
+                bypassBtnHtml = `<div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; margin-top:8px;">
+                    <button class="btn btn-warning btn-sm" onclick="previewSafePlan(true)">⚡ Bypass Cache & Force Re-track All ${p.skipped_cooldown_6h} Now</button>
+                </div>`;
+            }
+
+            grid.innerHTML = `
+                <div class="kpi-card compact"><div class="kpi-label">Ready To Track</div><div class="kpi-value" style="color:var(--sky)">${p.supported_to_track ?? 0}</div><div class="kpi-sub">Supported AWBs</div></div>
+                <div class="kpi-card compact">
+                    <div class="kpi-label">6h Cache Skipped</div>
+                    <div class="kpi-value" style="color:var(--emerald); display:flex; align-items:baseline; justify-content:space-between; gap:6px;">
+                        <span>${p.skipped_cooldown_6h ?? 0}</span>
+                        ${p.cache_remaining_str ? `<span style="font-size:11px; font-weight:700; color:var(--emerald); background:rgba(16,185,129,0.14); padding:2px 7px; border-radius:6px; border:1px solid rgba(16,185,129,0.3); white-space:nowrap; letter-spacing:0.2px;">⏱ ${escHtml(p.cache_remaining_str)}</span>` : ''}
+                    </div>
+                    <div class="kpi-sub" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${p.skipped_cooldown_6h > 0 ? (p.cache_remaining_str ? `Next live tracking unlocks at ${escHtml(p.cache_earliest_next_at || '')} (${escHtml(p.cache_remaining_str)}). Click Bypass Cache to run now.` : 'Fresh within 6h cooldown') : '0 cached — all eligible'}">
+                        ${p.skipped_cooldown_6h > 0 ? (p.cache_earliest_next_at ? `Unlocks live at <strong>${escHtml(p.cache_earliest_next_at)}</strong>` : 'Already fresh (< 6h)') : '0 cached — all eligible'}
+                    </div>
+                </div>
+                <div class="kpi-card compact"><div class="kpi-label">Unsupported Moved</div><div class="kpi-value" style="color:var(--rose)">${p.prefiltered_unsupported_moved ?? 0}</div><div class="kpi-sub">Sent to Table 3</div></div>
+                <div class="kpi-card compact"><div class="kpi-label">Total Chunks</div><div class="kpi-value">${p.total_chunks ?? 0}</div><div class="kpi-sub">${p.chunk_size ?? 6} AWBs / chunk</div></div>
+                <div class="kpi-card compact"><div class="kpi-label">Human Cooldown</div><div class="kpi-value" style="font-size:15px;">${escHtml(p.chunk_delay_range_min || '2-7 min')}</div><div class="kpi-sub">${escHtml(p.per_request_jitter || '')}</div></div>
+                <div class="kpi-card compact"><div class="kpi-label">Est. Duration</div><div class="kpi-value">${p.estimated_total_minutes ?? 0}m</div><div class="kpi-sub">Proxy: ${escHtml(p.proxy_mode || 'off')}</div></div>
+            ` + bypassBtnHtml;
+        }
+
         async function previewSafePlan(forceOverride = null) {
             const chunk_size = parseInt(document.getElementById('settingsChunkSize').value || '6', 10);
             const min_delay_min = parseFloat(document.getElementById('settingsMinDelay').value || '2');
@@ -3825,31 +3890,7 @@
                 if (!res.ok) throw new Error(data.detail || 'Failed to build plan');
                 const p = data.plan || {};
                 document.getElementById('safePlanBox').classList.remove('hidden');
-
-                let bypassBtnHtml = '';
-                if (p.skipped_cooldown_6h > 0) {
-                    bypassBtnHtml = `<div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; margin-top:8px;">
-                        <button class="btn btn-warning btn-sm" onclick="previewSafePlan(true)">⚡ Bypass Cache & Force Re-track All ${p.skipped_cooldown_6h} Now</button>
-                    </div>`;
-                }
-
-                document.getElementById('safePlanGrid').innerHTML = `
-                    <div class="kpi-card compact"><div class="kpi-label">Ready To Track</div><div class="kpi-value" style="color:var(--sky)">${p.supported_to_track ?? 0}</div><div class="kpi-sub">Supported AWBs</div></div>
-                    <div class="kpi-card compact">
-                        <div class="kpi-label">6h Cache Skipped</div>
-                        <div class="kpi-value" style="color:var(--emerald); display:flex; align-items:baseline; justify-content:space-between; gap:6px;">
-                            <span>${p.skipped_cooldown_6h ?? 0}</span>
-                            ${p.cache_remaining_str ? `<span style="font-size:11px; font-weight:700; color:var(--emerald); background:rgba(16,185,129,0.14); padding:2px 7px; border-radius:6px; border:1px solid rgba(16,185,129,0.3); white-space:nowrap; letter-spacing:0.2px;">⏱ ${escHtml(p.cache_remaining_str)}</span>` : ''}
-                        </div>
-                        <div class="kpi-sub" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${p.skipped_cooldown_6h > 0 ? (p.cache_remaining_str ? `Next live tracking unlocks at ${escHtml(p.cache_earliest_next_at || '')} (${escHtml(p.cache_remaining_str)}). Click Bypass Cache to run now.` : 'Fresh within 6h cooldown') : '0 cached — all eligible'}">
-                            ${p.skipped_cooldown_6h > 0 ? (p.cache_earliest_next_at ? `Unlocks live at <strong>${escHtml(p.cache_earliest_next_at)}</strong>` : 'Already fresh (< 6h)') : '0 cached — all eligible'}
-                        </div>
-                    </div>
-                    <div class="kpi-card compact"><div class="kpi-label">Unsupported Moved</div><div class="kpi-value" style="color:var(--rose)">${p.prefiltered_unsupported_moved ?? 0}</div><div class="kpi-sub">Sent to Table 3</div></div>
-                    <div class="kpi-card compact"><div class="kpi-label">Total Chunks</div><div class="kpi-value">${p.total_chunks ?? 0}</div><div class="kpi-sub">${p.chunk_size ?? 6} AWBs / chunk</div></div>
-                    <div class="kpi-card compact"><div class="kpi-label">Human Cooldown</div><div class="kpi-value" style="font-size:15px;">${escHtml(p.chunk_delay_range_min || '2-7 min')}</div><div class="kpi-sub">${escHtml(p.per_request_jitter || '')}</div></div>
-                    <div class="kpi-card compact"><div class="kpi-label">Est. Duration</div><div class="kpi-value">${p.estimated_total_minutes ?? 0}m</div><div class="kpi-sub">Proxy: ${escHtml(p.proxy_mode || 'off')}</div></div>
-                ` + bypassBtnHtml;
+                renderSafePlanGrid(p);
                 if (data.active_queue) {
                     autoQueueData = data;
                     renderAutoOverallKpis();
@@ -3871,6 +3912,11 @@
                 body: JSON.stringify({ chunk_size, min_delay_min, max_delay_min, force_refresh }),
             });
             if (res.ok) {
+                const startData = await res.json().catch(() => null);
+                const activePlan = startData?.data?.plan;
+                if (activePlan && Object.keys(activePlan).length > 0 && !document.getElementById('safePlanBox').classList.contains('hidden')) {
+                    renderSafePlanGrid(activePlan);
+                }
                 showToast('Safe Chunked Runner started.');
                 document.getElementById('safeRunnerProgressBox').classList.remove('hidden');
                 pollSafeRunner();
@@ -3894,6 +3940,10 @@
 
                 document.getElementById('safeTrackStartBtn').classList.toggle('hidden', running);
                 document.getElementById('safeTrackStopBtn').classList.toggle('hidden', !running);
+
+                if (running && st.plan && Object.keys(st.plan).length > 0 && !document.getElementById('safePlanBox').classList.contains('hidden')) {
+                    renderSafePlanGrid(st.plan);
+                }
 
                 const showBox = running || (logs.length > 0 && step !== 'IDLE');
                 document.getElementById('safeRunnerProgressBox').classList.toggle('hidden', !showBox);
@@ -4083,17 +4133,53 @@
            ===================================================================== */
         async function loadSystemProblems() {
             try {
-                const res = await fetch('/api/v1/system/problems');
+                const reasonVal = document.getElementById('carrierReasonFilter')?.value || 'ALL';
+                const prefixVal = document.getElementById('carrierPrefixFilter')?.value || 'ALL';
+                const qs = new URLSearchParams();
+                if (reasonVal !== 'ALL') qs.set('reason', reasonVal);
+                if (prefixVal !== 'ALL') qs.set('prefix', prefixVal);
+                const res = await fetch(`/api/v1/system/problems${qs.toString() ? '?' + qs.toString() : ''}`);
                 const data = await res.json();
                 problemsCache = data.problems || [];
                 const s = data.summary || {};
+                const bd = data.issue_breakdown || {};
+
+                const healthPct = bd.fleet_health_pct ?? 100;
+                const healthColor = healthPct >= 90 ? 'var(--emerald)' : (healthPct >= 75 ? 'var(--amber)' : 'var(--rose)');
+                const activeFail = bd.total_active_failing ?? 0;
+                const activeFailColor = activeFail === 0 ? 'var(--emerald)' : 'var(--rose)';
 
                 document.getElementById('problemKpiGrid').innerHTML = `
-                    <div class="kpi-card"><div class="kpi-label">Total Problems</div><div class="kpi-value">${s.total ?? 0}</div></div>
-                    <div class="kpi-card"><div class="kpi-label">Critical (P0)</div><div class="kpi-value" style="color:var(--rose)">${s.p0_critical ?? 0}</div></div>
-                    <div class="kpi-card"><div class="kpi-label">High (P1)</div><div class="kpi-value" style="color:var(--amber)">${s.p1_high ?? 0}</div></div>
-                    <div class="kpi-card"><div class="kpi-label">Carrier Fetch Issues</div><div class="kpi-value" style="color:var(--rose)">${s.carrier_fetch_count ?? 0}</div></div>
-                    <div class="kpi-card"><div class="kpi-label">Live Runtime</div><div class="kpi-value">${s.runtime_count ?? 0}</div></div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Fleet Health (SLA)</div>
+                        <div class="kpi-value" style="color:${healthColor}">${healthPct}%</div>
+                        <div class="kpi-sub">${bd.supported_clean_awbs ?? 0} / ${bd.supported_total_awbs ?? 0} supported AWBs clean</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Active Fetch Issues</div>
+                        <div class="kpi-value" style="color:${activeFailColor}">${activeFail}</div>
+                        <div class="kpi-sub">${bd.anti_bot_blocked ?? 0} Anti-Bot · ${bd.timeout_unreachable ?? 0} Timeout · ${bd.scraper_error ?? 0} Error</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Delayed ≥ 24h</div>
+                        <div class="kpi-value" style="color:${(bd.delayed_24h ?? 0) > 0 ? 'var(--amber)' : 'var(--emerald)'}">${bd.delayed_24h ?? 0}</div>
+                        <div class="kpi-sub">Shipments needing airline escalation</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Invalid / Not Found</div>
+                        <div class="kpi-value">${bd.not_found_invalid ?? 0}</div>
+                        <div class="kpi-sub">Wrong or unregistered AWB numbers</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Unsupported (Skipped)</div>
+                        <div class="kpi-value">${bd.unsupported_skipped ?? 0}</div>
+                        <div class="kpi-sub">Outside 13-carrier tracking scope</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Open System Risks</div>
+                        <div class="kpi-value" style="color:${(s.p0_critical ?? 0) > 0 ? 'var(--rose)' : 'var(--amber)'}">${s.total ?? 0}</div>
+                        <div class="kpi-sub">${s.p0_critical ?? 0} P0 Critical · ${s.p1_high ?? 0} P1 High</div>
+                    </div>
                 `;
 
                 renderCarrierFetchProblems(data.carrier_fetch_problems || []);
@@ -4102,10 +4188,38 @@
                 if ((s.total || 0) > 0) {
                     badge.textContent = s.total;
                     badge.classList.remove('hidden');
+                } else {
+                    badge.textContent = '0';
+                    badge.classList.add('hidden');
                 }
                 renderProblemsList();
             } catch (err) {
                 showToast('Failed to load system problems.');
+            }
+        }
+
+        async function runSelfHealProblems() {
+            const btn = document.getElementById('selfHealBtn');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Healing...';
+            }
+            try {
+                const res = await fetch('/api/problems/self-heal', { method: 'POST' });
+                const data = await res.json();
+                if (data.aborted_reason) {
+                    showToast(data.aborted_reason);
+                } else {
+                    showToast(`Self-Heal done: ${data.recovered || 0} recovered, ${data.still_failing || 0} still failing.`);
+                }
+                await loadSystemProblems();
+            } catch (err) {
+                showToast('Self-Heal request failed.');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '⚡ Self-Heal Failing AWBs';
+                }
             }
         }
 
@@ -4142,10 +4256,19 @@
         function renderProblemsList() {
             const cat = document.getElementById('problemCategoryFilter').value;
             const sev = document.getElementById('problemSeverityFilter').value;
-            const list = problemsCache.filter(p =>
-                (cat === 'ALL' || p.category === cat) &&
-                (sev === 'ALL' || p.severity === sev)
-            );
+            const stFilter = document.getElementById('problemStatusFilter')?.value || 'OPEN_ONLY';
+            const q = (document.getElementById('problemSearchInput')?.value || '').trim().toLowerCase();
+            const list = problemsCache.filter(p => {
+                if (cat !== 'ALL' && p.category !== cat) return false;
+                if (sev !== 'ALL' && p.severity !== sev) return false;
+                if (stFilter === 'OPEN_ONLY' && p.status === 'MITIGATED') return false;
+                if (stFilter === 'MITIGATED' && p.status !== 'MITIGATED') return false;
+                if (q) {
+                    const hay = `${p.id || ''} ${p.title || ''} ${p.description || ''} ${p.affected || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
             document.getElementById('problemsList').innerHTML = list.length
                 ? list.map(p => {
                     const sevClass = p.severity === 'P0' ? 'badge-rose' : (p.severity === 'P1' ? 'badge-amber' : 'badge-sky');

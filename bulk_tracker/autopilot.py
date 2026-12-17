@@ -254,6 +254,20 @@ class AutoPilotManager:
                 except Exception:
                     pass
 
+            # Automatic background self-heal pass for any failing AWBs (no fake data)
+            if not self._stop_event.is_set():
+                try:
+                    from bulk_tracker.safe_runner import SafeChunkedTracker
+                    healer = SafeChunkedTracker(self.ledger)
+                    heal_res = healer.self_heal_failing_awbs(max_awbs=10)
+                    if heal_res.get("recovered", 0) > 0:
+                        logger.info(
+                            f"[AutoPilot Self-Heal] Recovered {heal_res['recovered']} failing AWB(s) "
+                            f"via multi-source fallback."
+                        )
+                except Exception as heal_err:
+                    logger.debug(f"[AutoPilot Self-Heal] Skipped: {heal_err}")
+
             elapsed = round(time.time() - t0, 2)
             logger.info(
                 f"[AutoPilot] Cycle #{self.stats['total_cycles']} completed in {elapsed}s: "

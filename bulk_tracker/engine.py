@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional, Tuple, Any
 
 from airindia_tracker.client import AirIndiaCargoClient
 from cargoflash_tracker.client import CargoFlashClient, CargoFlashShipmentNotFoundError
-from emirates_tracker.client import EmiratesTrackerClient, EmiratesShipmentNotFoundError
+from emirates_tracker.client import EmiratesTrackerClient, EmiratesShipmentNotFoundError, EmiratesAuthenticationError
 from indigo_tracker.client import IndigoCargoClient, IndigoShipmentNotFoundError
 from kuwait_tracker.client import KuwaitCargoClient, KuwaitShipmentNotFoundError
 from lufthansa_tracker.client import LufthansaCargoClient
@@ -124,6 +124,21 @@ class BulkCargoTracker:
                     time.sleep(target_delay - elapsed)
             self._last_request_time[prefix] = time.time()
 
+    def _try_parcels_fallback(self, raw_awb: str, t0: float, prefix: str, carrier_name: str) -> Optional[UnifiedTrackingRecord]:
+        """Attempt real tracking via ParcelsApp aggregator when a primary carrier portal is blocked or timing out."""
+        if prefix == "125":
+            return None
+        try:
+            logger.info(f"Self-healing fallback: querying ParcelsApp for {raw_awb} ({carrier_name})...")
+            fb_res = self.clients["125"].track(raw_awb)
+            rec = CarrierDataNormalizer.normalize_parcels(fb_res, raw_awb, time.time() - t0)
+            if rec.status not in ("ERROR", "UNREACHABLE", "NOT_FOUND"):
+                logger.info(f"Self-healing fallback succeeded for {raw_awb}: {rec.status}")
+                return rec
+        except Exception as fb_err:
+            logger.debug(f"ParcelsApp self-heal fallback failed for {raw_awb}: {fb_err}")
+        return None
+
     def track_single(self, raw_awb: str, max_retries: int = 2) -> UnifiedTrackingRecord:
         """
         Tracks a single AWB safely with automatic retry on transient network errors.
@@ -204,8 +219,17 @@ class BulkCargoTracker:
                     return rec
 
                 elif prefix == "176":
-                    res = self.clients["176"].track(raw_awb)
-                    rec = CarrierDataNormalizer.normalize_emirates(res, raw_awb, time.time() - t0)
+                    try:
+                        res = self.clients["176"].track(raw_awb)
+                        rec = CarrierDataNormalizer.normalize_emirates(res, raw_awb, time.time() - t0)
+                    except EmiratesAuthenticationError as auth_err:
+                        if "not allowed by policy" in str(auth_err).lower():
+                            raise
+                        fb_rec = self._try_parcels_fallback(raw_awb, t0, prefix, carrier_name)
+                        if fb_rec is not None:
+                            circuit_breaker.record_success(prefix)
+                            return fb_rec
+                        raise
                     circuit_breaker.record_success(prefix)
                     return rec
 
@@ -257,18 +281,30 @@ class BulkCargoTracker:
                 EtihadShipmentNotFoundError,
                 SaudiaShipmentNotFoundError,
             ) as e:
-                # Do not retry definitive 404 Not Found responses
+                # Cross-check ParcelsApp once before confirming NOT_FOUND (skip dummy 99999999)
+                if "99999999" not in raw_awb:
+                    fb_rec = self._try_parcels_fallback(raw_awb, t0, prefix, carrier_name)
+                    if fb_rec is not None:
+                        return fb_rec
                 return CarrierDataNormalizer.create_error_record(
                     raw_awb, str(e), time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
                 )
             except Exception as e:
-                logger.warning(f"Attempt {attempt + 1} tracking {raw_awb} ({carrier_name}) error: {e}")
-                circuit_breaker.record_failure(prefix, str(e))
+                err_str = str(e)
+                logger.warning(f"Attempt {attempt + 1} tracking {raw_awb} ({carrier_name}) error: {err_str}")
+                circuit_breaker.record_failure(prefix, err_str)
+                if "not allowed by policy" in err_str.lower():
+                    return CarrierDataNormalizer.create_error_record(
+                        raw_awb, err_str, time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
+                    )
                 if attempt < max_retries - 1:
                     time.sleep(1.0 * (attempt + 1))
                 else:
+                    fb_rec = self._try_parcels_fallback(raw_awb, t0, prefix, carrier_name)
+                    if fb_rec is not None:
+                        return fb_rec
                     return CarrierDataNormalizer.create_error_record(
-                        raw_awb, str(e), time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
+                        raw_awb, err_str, time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
                     )
 
         return CarrierDataNormalizer.create_error_record(

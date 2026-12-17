@@ -200,6 +200,14 @@ class ParcelsTrackerClient:
                 logger.info(f"Saved full page screenshot to {screenshot_path}")
 
         if not intercepted_data or not intercepted_data.get("states"):
+            try:
+                body_text = (page.locator("body").inner_text(timeout=3000) or "").lower() if "page" in locals() else ""
+            except Exception:
+                body_text = ""
+            if any(tok in body_text for tok in ("verify you are human", "captcha", "cloudflare", "access denied", "blocked")):
+                raise ParcelsTrackingError(
+                    f"ParcelsApp anti-bot/challenge blocked tracking for '{formatted_awb}'."
+                )
             raise ParcelsShipmentNotFoundError(
                 f"Could not retrieve tracking details for '{formatted_awb}' on ParcelsApp."
             )

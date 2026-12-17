@@ -45,7 +45,7 @@ class VirginCargoClient:
     Automates Virgin Atlantic Cargo tracking via Accelya Offer & Order portal.
     """
 
-    def __init__(self, timeout_ms: int = 35000):
+    def __init__(self, timeout_ms: int = 55000):
         self.timeout_ms = timeout_ms
 
     @staticmethod
@@ -124,9 +124,26 @@ class VirginCargoClient:
                 page.goto(VIRGIN_PORTAL_URL, timeout=self.timeout_ms)
             page.wait_for_timeout(1000)
 
-            # Step 2: Locate Doc. No. tag input field
+            # Step 2: Dismiss cookie/consent overlays if present and locate Doc. No. input
+            for c_sel in ("#onetrust-accept-btn-handler", "button:has-text('Accept All')", "button:has-text('Accept')"):
+                try:
+                    c_btn = page.locator(c_sel).first
+                    if c_btn.is_visible(timeout=1500):
+                        c_btn.click()
+                        page.wait_for_timeout(400)
+                        break
+                except Exception:
+                    pass
+
             input_el = page.locator(SELECTOR_DOC_INPUT).first
-            input_el.wait_for(state="visible", timeout=self.timeout_ms)
+            try:
+                input_el.wait_for(state="visible", timeout=self.timeout_ms)
+            except Exception:
+                logger.warning("Doc. No. input not visible yet; reloading Virgin portal once...")
+                page.reload(wait_until="domcontentloaded", timeout=self.timeout_ms)
+                page.wait_for_timeout(2000)
+                input_el = page.locator(SELECTOR_DOC_INPUT).first
+                input_el.wait_for(state="visible", timeout=self.timeout_ms)
 
             # Remove any pre-existing tags if present
             remove_tags = page.locator("delete-icon, .ng2-tag-input-remove").all()

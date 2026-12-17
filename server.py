@@ -243,11 +243,12 @@ def track_shipment(
 
     # Automatically record & update in Master Ledger (single API call when auto-detecting)
     if carrier == "auto":
+        s_rec = None
         try:
             s_rec = bulk_tracker.track_single(awb)
             if s_rec:
                 master_ledger.upsert_record(s_rec)
-                if s_rec.raw_data and (s_rec.status or "").upper() not in ("ERROR", "UNREACHABLE", "NOT_FOUND"):
+                if s_rec.raw_data and (s_rec.status or "").upper() not in ("ERROR", "UNREACHABLE", "NOT_FOUND", "SKIPPED"):
                     return {
                         "carrier": s_rec.carrier_name or "Detected Carrier",
                         "carrier_code": s_rec.carrier_prefix or "",
@@ -255,6 +256,25 @@ def track_shipment(
                     }
         except Exception:
             pass
+
+        if s_rec and (s_rec.status or "").upper() == "SKIPPED":
+            try:
+                fb_res = parcels_client.track(awb)
+                from bulk_tracker.normalizer import CarrierDataNormalizer
+                fb_rec = CarrierDataNormalizer.normalize_parcels(fb_res, awb, 0.0)
+                if fb_rec and (fb_rec.status or "").upper() not in ("ERROR", "UNREACHABLE", "NOT_FOUND"):
+                    master_ledger.upsert_record(fb_rec)
+                    return {
+                        "carrier": fb_rec.carrier_name or s_rec.carrier_name,
+                        "carrier_code": s_rec.carrier_prefix or "",
+                        "data": fb_rec.raw_data,
+                    }
+            except Exception:
+                pass
+            raise HTTPException(
+                status_code=404,
+                detail=f"{s_rec.status_detail}. ParcelsApp multi-carrier fallback also returned no tracking data.",
+            )
 
     try:
         if target_carrier in ("indigo", "6e", "indigocargo"):
@@ -1252,7 +1272,12 @@ def delete_shipment_alert(alert_id: int):
 
 
 @app.get("/api/v1/system/problems", tags=["System Diagnostics"])
-def get_system_problems():
+def get_system_problems(
+    reason: Optional[str] = Query(None, description="Filter carrier fetch issues: anti_bot, timeout, scraper_error, unknown"),
+    prefix: Optional[str] = Query(None, description="Filter carrier fetch issues by 3-digit IATA prefix"),
+    category: Optional[str] = Query(None, description="Filter problems by category: runtime, architecture"),
+    severity: Optional[str] = Query(None, description="Filter problems by severity: P0, P1, P2"),
+):
     """
     Returns real-time runtime diagnostics and known system/architectural problems
     with severity, root cause, affected modules, and current mitigation status.
@@ -1333,7 +1358,29 @@ def get_system_problems():
         })
 
     # 3b. Per-Airline Data Fetch / Login / Parser Failures (Tech Team Diagnostics)
-    carrier_fetch_problems = master_ledger.get_carrier_fetch_problems()
+    all_carrier_fetch_problems = master_ledger.get_carrier_fetch_problems()
+    issue_breakdown = master_ledger.get_problem_issue_breakdown()
+
+    def _matches_reason(cfp_reason: str, f_reason: Optional[str]) -> bool:
+        if not f_reason or f_reason.upper() == "ALL":
+            return True
+        rl = (cfp_reason or "").lower()
+        fr = f_reason.lower()
+        if fr == "anti_bot":
+            return "anti-bot" in rl or "captcha" in rl or "blocked" in rl
+        if fr == "timeout":
+            return "timeout" in rl or "unreachable" in rl
+        if fr == "scraper_error":
+            return "scraper fetch error" in rl
+        if fr == "unknown":
+            return "unknown" in rl
+        return fr in rl
+
+    carrier_fetch_problems = [
+        cfp for cfp in all_carrier_fetch_problems
+        if _matches_reason(cfp.get("reason", ""), reason)
+        and (not prefix or prefix.upper() == "ALL" or cfp.get("iata_prefix") == prefix.strip())
+    ]
     for cfp in carrier_fetch_problems:
         sample_awbs = ", ".join(a["awb_no"] for a in cfp["awbs"][:5] if a.get("awb_no"))
         problems.append({
@@ -1451,19 +1498,26 @@ def get_system_problems():
 
     problems.extend(arch_problems)
 
+    if category and category.upper() != "ALL":
+        problems = [p for p in problems if p.get("category") == category.lower()]
+    if severity and severity.upper() != "ALL":
+        problems = [p for p in problems if p.get("severity") == severity.upper()]
+
+    active_problems = [p for p in problems if p.get("status") != "MITIGATED"]
     summary = {
-        "total": len(problems),
-        "p0_critical": sum(1 for p in problems if p["severity"] == "P0"),
-        "p1_high": sum(1 for p in problems if p["severity"] == "P1"),
-        "p2_medium": sum(1 for p in problems if p["severity"] == "P2"),
-        "runtime_count": sum(1 for p in problems if p["category"] == "runtime"),
-        "architecture_count": sum(1 for p in problems if p["category"] == "architecture"),
+        "total": len(active_problems),
+        "p0_critical": sum(1 for p in active_problems if p["severity"] == "P0"),
+        "p1_high": sum(1 for p in active_problems if p["severity"] == "P1"),
+        "p2_medium": sum(1 for p in active_problems if p["severity"] == "P2"),
+        "runtime_count": sum(1 for p in active_problems if p["category"] == "runtime"),
+        "architecture_count": sum(1 for p in active_problems if p["category"] == "architecture"),
         "carrier_fetch_count": len(carrier_fetch_problems),
     }
 
     return {
         "status": "success",
         "summary": summary,
+        "issue_breakdown": issue_breakdown,
         "carrier_fetch_problems": carrier_fetch_problems,
         "problems": problems,
         "live_diagnostics": {
@@ -1474,6 +1528,15 @@ def get_system_problems():
             "safe_runner_running": safe_runner.is_running,
         },
     }
+
+
+@app.post("/api/problems/self-heal", tags=["System Diagnostics"])
+def self_heal_problems(max_awbs: int = Query(25, ge=1, le=100)):
+    """
+    Runs a smart self-healing recovery pass on currently failing AWBs
+    using multi-source real-data fallback (Direct -> Stealth Browser -> ParcelsApp).
+    """
+    return safe_runner.self_heal_failing_awbs(max_awbs=max_awbs)
 
 
 @app.get("/api/v1/system/logs", tags=["System Diagnostics"])
