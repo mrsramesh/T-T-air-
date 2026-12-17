@@ -28,11 +28,11 @@ CARRIER_PREFIXES = {
     "080": ("LOT Polish Airlines Cargo (LO)", "LO"),
     "180": ("Korean Air Cargo (KE)", "KE"),
     "071": ("Ethiopian Airlines Cargo (ET)", "ET"),
+    "615": ("DHL Aviation Cargo (QY)", "QY"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
 KNOWN_GLOBAL_IATA_PREFIXES = {
-    "615": ("DHL Aviation / European Air Transport", "QY"),
     "014": ("Air Canada Cargo", "AC"),
     "016": ("United Airlines Cargo", "UA"),
     "001": ("American Airlines Cargo", "AA"),

@@ -79,6 +79,7 @@ CARRIER_CONTACTS: Dict[str, Dict[str, Any]] = {
     "080": {"carrier": "LOT Polish Airlines Cargo", "email": "", "claims_team": "LOT Cargo Desk", "portal": "https://cargo-tracking.lot.com", "verified": False},
     "180": {"carrier": "Korean Air Cargo", "email": "", "claims_team": "Korean Air Cargo Desk", "portal": "https://cargo.koreanair.com/en/tracking", "verified": False},
     "071": {"carrier": "Ethiopian Airlines Cargo", "email": "", "claims_team": "Ethiopian Cargo Desk", "portal": "https://cargo.ethiopianairlines.com/my-cargo/track-your-shipment/Index/", "verified": False},
+    "615": {"carrier": "DHL Aviation Cargo", "email": "", "claims_team": "DHL Aviation Cargo Desk", "portal": "https://aviationcargo.dhl.com/track/", "verified": False},
 }
 
 LEARNED_PLAYBOOK = {
