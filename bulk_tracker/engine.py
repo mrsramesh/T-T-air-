@@ -26,6 +26,7 @@ from etihad_tracker.client import EtihadCargoClient, EtihadShipmentNotFoundError
 from saudia_tracker.client import SaudiaCargoClient, SaudiaShipmentNotFoundError, SaudiaTrackingError
 from lot_tracker.client import LotCargoClient, LotShipmentNotFoundError, LotTrackingError
 from korean_tracker.client import KoreanCargoClient, KoreanShipmentNotFoundError, KoreanTrackingError
+from ethiopian_tracker.client import EthiopianCargoClient, EthiopianShipmentNotFoundError, EthiopianTrackingError
 
 from bulk_tracker.extractor import AWBExtractor, CARRIER_PREFIXES, KNOWN_GLOBAL_IATA_PREFIXES
 from bulk_tracker.models import BulkTrackingSummary, UnifiedTrackingRecord
@@ -68,6 +69,7 @@ class BulkCargoTracker:
             "065": SaudiaCargoClient(),
             "080": LotCargoClient(),
             "180": KoreanCargoClient(),
+            "071": EthiopianCargoClient(),
         }
 
         # Domain level locks to prevent hammering any single airline portal
@@ -279,6 +281,12 @@ class BulkCargoTracker:
                     circuit_breaker.record_success(prefix)
                     return rec
 
+                elif prefix == "071":
+                    res = self.clients["071"].track(raw_awb)
+                    rec = CarrierDataNormalizer.normalize_ethiopian(res, raw_awb, time.time() - t0)
+                    circuit_breaker.record_success(prefix)
+                    return rec
+
                 else:
                     return CarrierDataNormalizer.create_error_record(
                         raw_awb, f"Carrier prefix {prefix} not routed", time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
@@ -298,6 +306,7 @@ class BulkCargoTracker:
                 SaudiaShipmentNotFoundError,
                 LotShipmentNotFoundError,
                 KoreanShipmentNotFoundError,
+                EthiopianShipmentNotFoundError,
             ) as e:
                 # Cross-check ParcelsApp once before confirming NOT_FOUND (skip dummy 99999999)
                 if "99999999" not in raw_awb:

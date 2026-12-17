@@ -27,6 +27,7 @@ CARRIER_PREFIXES = {
     "065": ("Saudia Cargo (SV)", "SV"),
     "080": ("LOT Polish Airlines Cargo (LO)", "LO"),
     "180": ("Korean Air Cargo (KE)", "KE"),
+    "071": ("Ethiopian Airlines Cargo (ET)", "ET"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping

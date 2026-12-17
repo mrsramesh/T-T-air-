@@ -1166,6 +1166,7 @@
                                 <option value="saudia">Saudia Cargo (065)</option>
                                 <option value="lot">LOT Polish Airlines Cargo (080)</option>
                                 <option value="korean">Korean Air Cargo (180)</option>
+                                <option value="ethiopian">Ethiopian Airlines Cargo (071)</option>
                             </select>
                         </div>
                         <div class="row-gap">
@@ -1187,6 +1188,7 @@
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56316061')">607-56316061 (Etihad MXP)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('080-39334374')">080-39334374 (LOT HAM)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('180-66209500')">180-66209500 (Korean MXP)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('071-63859375')">071-63859375 (Ethiopian EBB)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
@@ -2316,9 +2318,10 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option value="ALL">All 15 Airlines</option>
+                            <option value="ALL">All 16 Airlines</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
+                            <option value="071">071 (Ethiopian)</option>
                             <option value="077">077 (EgyptAir)</option>
                             <option value="080">080 (LOT Cargo)</option>
                             <option value="098">098 (Air India)</option>
@@ -2887,6 +2890,7 @@
             { prefix: '065', name: 'Saudia Cargo (SV)', engine: 'Direct API' },
             { prefix: '080', name: 'LOT Polish Airlines Cargo (LO)', engine: 'Direct Portal / Track-Trace' },
             { prefix: '180', name: 'Korean Air Cargo (KE)', engine: 'Direct Portal API' },
+            { prefix: '071', name: 'Ethiopian Airlines Cargo (ET)', engine: 'Direct Portal' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
