@@ -76,7 +76,8 @@ CARRIER_CONTACTS: Dict[str, Dict[str, Any]] = {
     "607": {"carrier": "Etihad Cargo", "email": "", "claims_team": "Etihad Cargo Desk", "portal": "https://www.etihadcargo.com", "verified": False},
     "312": {"carrier": "IndiGo CarGo", "email": "", "claims_team": "IndiGo CarGo Desk", "portal": "https://www.goindigo.in", "verified": False},
     "077": {"carrier": "EgyptAir Cargo", "email": "callcenter@egyptair.com", "claims_team": "EgyptAir Cargo & Cairo T3 Desk", "portal": "https://www.egyptair.com", "verified": True},
-    "080": {"carrier": "LOT Polish Airlines Cargo", "email": "", "claims_team": "LOT Cargo Desk", "portal": "https://www.lot.com", "verified": False},
+    "080": {"carrier": "LOT Polish Airlines Cargo", "email": "", "claims_team": "LOT Cargo Desk", "portal": "https://cargo-tracking.lot.com", "verified": False},
+    "180": {"carrier": "Korean Air Cargo", "email": "", "claims_team": "Korean Air Cargo Desk", "portal": "https://cargo.koreanair.com/en/tracking", "verified": False},
 }
 
 LEARNED_PLAYBOOK = {

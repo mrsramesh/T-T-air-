@@ -1164,6 +1164,8 @@
                                 <option value="turkish">Turkish Cargo (235)</option>
                                 <option value="etihad">Etihad Cargo (607)</option>
                                 <option value="saudia">Saudia Cargo (065)</option>
+                                <option value="lot">LOT Polish Airlines Cargo (080)</option>
+                                <option value="korean">Korean Air Cargo (180)</option>
                             </select>
                         </div>
                         <div class="row-gap">
@@ -1183,6 +1185,8 @@
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-53399780')">235-53399780 (Turkish UBN)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('065-4710-2484')">065-4710-2484 (Saudia IST)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56316061')">607-56316061 (Etihad MXP)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('080-39334374')">080-39334374 (LOT HAM)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('180-66209500')">180-66209500 (Korean MXP)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
@@ -2312,14 +2316,16 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option value="ALL">All 13 Airlines</option>
+                            <option value="ALL">All 15 Airlines</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
                             <option value="077">077 (EgyptAir)</option>
+                            <option value="080">080 (LOT Cargo)</option>
                             <option value="098">098 (Air India)</option>
                             <option value="125">125 (British Airways)</option>
                             <option value="157">157 (Qatar)</option>
                             <option value="176">176 (Emirates)</option>
+                            <option value="180">180 (Korean Air)</option>
                             <option value="229">229 (Kuwait)</option>
                             <option value="235">235 (Turkish)</option>
                             <option value="312">312 (IndiGo)</option>
@@ -2879,6 +2885,8 @@
             { prefix: '235', name: 'Turkish Cargo (TK)', engine: 'Direct / Fallback' },
             { prefix: '607', name: 'Etihad Cargo (EY)', engine: 'Direct API' },
             { prefix: '065', name: 'Saudia Cargo (SV)', engine: 'Direct API' },
+            { prefix: '080', name: 'LOT Polish Airlines Cargo (LO)', engine: 'Direct Portal / Track-Trace' },
+            { prefix: '180', name: 'Korean Air Cargo (KE)', engine: 'Direct Portal API' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
@@ -3153,9 +3161,12 @@
                         const serialNum = cleanDigits.length >= 11 ? cleanDigits.slice(3) : cleanDigits;
                         const tkUrl = (data.raw_data && data.raw_data.turkish_cargo_url) || 
                             ((norm.carrier.includes('Turkish') || currentSingleAwb.startsWith('235')) ? `https://www.turkishcargo.com/en/cargo-tracking?awbPrefix=235&awbNumber=${serialNum}` : null);
+                        const directUrl = (data.raw_data && data.raw_data.direct_portal_url) || ov.direct_portal_url || null;
                         let btns = `<a href="${ttUrl}" target="_blank" class="btn btn-secondary btn-sm" style="font-size:11.5px; text-decoration:none;">🌐 Track on Track-Trace ↗</a>`;
                         if (tkUrl) {
                             btns += ` <a href="${tkUrl}" target="_blank" class="btn btn-primary btn-sm" style="font-size:11.5px; text-decoration:none; margin-left:6px;">✈️ Open Turkish Cargo Portal ↗</a>`;
+                        } else if (directUrl) {
+                            btns += ` <a href="${directUrl}" target="_blank" class="btn btn-primary btn-sm" style="font-size:11.5px; text-decoration:none; margin-left:6px;">✈️ Open Carrier Portal ↗</a>`;
                         }
                         actionsEl.innerHTML = btns;
                     }

@@ -25,6 +25,8 @@ CARRIER_PREFIXES = {
     "235": ("Turkish Cargo (TK)", "TK"),
     "607": ("Etihad Cargo (EY)", "EY"),
     "065": ("Saudia Cargo (SV)", "SV"),
+    "080": ("LOT Polish Airlines Cargo (LO)", "LO"),
+    "180": ("Korean Air Cargo (KE)", "KE"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
@@ -38,7 +40,6 @@ KNOWN_GLOBAL_IATA_PREFIXES = {
     "074": ("KLM Cargo", "KL"),
     "160": ("Cathay Pacific Cargo", "CX"),
     "217": ("Thai Airways Cargo", "TG"),
-    "180": ("Korean Air Cargo", "KE"),
     "618": ("Singapore Airlines Cargo", "SQ"),
     "081": ("Qantas Freight", "QF"),
     "205": ("All Nippon Airways (ANA Cargo)", "NH"),
@@ -50,7 +51,6 @@ KNOWN_GLOBAL_IATA_PREFIXES = {
     "043": ("Dragonair", "KA"),
     "072": ("Gulf Air", "GF"),
     "075": ("Iberia Cargo", "IB"),
-    "080": ("LOT Polish Airlines", "LO"),
     "082": ("Brussels Airlines", "SN"),
     "083": ("South African Airways", "SA"),
     "096": ("Iran Air", "IR"),
