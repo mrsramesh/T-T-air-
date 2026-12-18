@@ -33,6 +33,7 @@ CARRIER_PREFIXES = {
     "105": ("Finnair Cargo (AY)", "AY"),
     "016": ("United Cargo (UA)", "UA"),
     "232": ("MASkargo (MH)", "MH"),
+    "074": ("KLM / AFKL Cargo (KL)", "KL"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
@@ -41,7 +42,6 @@ KNOWN_GLOBAL_IATA_PREFIXES = {
     "001": ("American Airlines Cargo", "AA"),
     "006": ("Delta Cargo", "DL"),
     "057": ("Air France Cargo", "AF"),
-    "074": ("KLM Cargo", "KL"),
     "160": ("Cathay Pacific Cargo", "CX"),
     "217": ("Thai Airways Cargo", "TG"),
     "618": ("Singapore Airlines Cargo", "SQ"),

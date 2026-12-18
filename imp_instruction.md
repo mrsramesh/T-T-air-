@@ -24,3 +24,14 @@ point 6 : 235-53399835  'shipment is not found by given awb number' ye number ex
 point 7 : 'No tracking information found for 077-59068973' 
 point 8: muji lag rha hai ke delay pe kaam karna hoga and system abhi bhi delay me od data show kar rha hai ese dekho . 
 point 9 : 
+
+921,319 nahi . 
+
+==========================
+point 10 (074 KLM / AFKL Cargo - WIP Note):
+- 232 (MASkargo) is 100% production ready and tested.
+- 074 (KLM / AFKL Cargo) is integrated in backend & UI (afkl_tracker/), but live scraping on https://www.afklcargo.com/mycargo/shipment/detail/074-XXXXXXXX is currently blocked by Akamai Bot Manager (resets HTTP/2 with net::ERR_HTTP2_PROTOCOL_ERROR on chunk-*.js / hangs /mycargo/api/tnt-api/shipments/... on Loading...).
+- Both Method 1 (direct detail URL) and Method 2 (track-trace.com -> Track direct -> afklcargo.com) hit the same Akamai block in automated Chrome (headless and headed).
+- Next steps when continuing:
+  1. Register free API key at https://developer.airfranceklm.com/ and add AFKL_API_KEY to .env for <1s official API tracking (074 & 057), OR
+  2. Rely on Email Intelligence (bulk_tracker/email_intelligence.py) + add UNREACHABLE 1-click portal card in UI (like Turkish 235).

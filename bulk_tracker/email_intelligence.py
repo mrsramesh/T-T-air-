@@ -84,6 +84,7 @@ CARRIER_CONTACTS: Dict[str, Dict[str, Any]] = {
     "105": {"carrier": "Finnair Cargo", "email": "", "claims_team": "Finnair Cargo Desk", "portal": "https://cargo.finnair.com/api/offerandorder/", "verified": False},
     "016": {"carrier": "United Cargo", "email": "", "claims_team": "United Cargo Desk", "portal": "https://www.unitedcargo.com/en/us/track/awb/", "verified": False},
     "232": {"carrier": "MASkargo", "email": "", "claims_team": "MASkargo Desk", "portal": "https://www.maskargo.com/en/shipment-tracking.html", "verified": False},
+    "074": {"carrier": "KLM / AFKL Cargo", "email": "", "claims_team": "AFKL Cargo Desk", "portal": "https://www.afklcargo.com/mycargo/shipment/detail/", "verified": False},
 }
 
 LEARNED_PLAYBOOK = {
