@@ -32,6 +32,7 @@ CARRIER_PREFIXES = {
     "205": ("ANA Cargo (NH)", "NH"),
     "105": ("Finnair Cargo (AY)", "AY"),
     "016": ("United Cargo (UA)", "UA"),
+    "232": ("MASkargo (MH)", "MH"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
@@ -62,7 +63,6 @@ KNOWN_GLOBAL_IATA_PREFIXES = {
     "139": ("Aeromexico Cargo", "AM"),
     "147": ("Royal Air Maroc", "AT"),
     "230": ("Copa Airlines", "CM"),
-    "232": ("Malaysia Airlines Cargo", "MH"),
     "423": ("AirBridgeCargo", "RU"),
     "603": ("SriLankan Airlines", "UL"),
     "724": ("Swiss WorldCargo", "LX"),

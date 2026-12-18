@@ -1171,6 +1171,7 @@
                                 <option value="ana">ANA Cargo (205)</option>
                                 <option value="finnair">Finnair Cargo (105)</option>
                                 <option value="united">United Cargo (016)</option>
+                                <option value="maskargo">MASkargo (232)</option>
                             </select>
                         </div>
                         <div class="row-gap">
@@ -1197,6 +1198,7 @@
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('205-86440351')">205-86440351 (ANA NRT)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('105-91453460')">105-91453460 (Finnair ARN)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('016-42666433')">016-42666433 (United PIT)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('232-18751202')">232-18751202 (MASkargo CAN)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
@@ -1676,7 +1678,7 @@
                     </div>
 
                     <div class="pipeline-steps" id="safePipelineSteps">
-                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div style="color:var(--text-muted); font-size:11px;">20 Airlines + 6h Cache</div></div>
+                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div style="color:var(--text-muted); font-size:11px;">21 Airlines + 6h Cache</div></div>
                         <div class="pipe-step" data-step="2"><strong>2. Shuffle & Plan</strong><div style="color:var(--text-muted); font-size:11px;">Anti-Pattern Ordering</div></div>
                         <div class="pipe-step" data-step="3"><strong>3. Chunk Tracking</strong><div id="pipeCurrentAwb" style="color:var(--text-muted); font-size:11px;">Serial Stealth Worker</div></div>
                         <div class="pipe-step" data-step="4"><strong>4. Human Cooldown</strong><div style="color:var(--text-muted); font-size:11px;">Random 2-7m Delay</div></div>
@@ -2326,7 +2328,7 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option value="ALL">All 20 Airlines</option>
+                            <option value="ALL">All 21 Airlines</option>
                             <option value="016">016 (United Cargo)</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
@@ -2341,6 +2343,7 @@
                             <option value="180">180 (Korean Air)</option>
                             <option value="205">205 (ANA Cargo)</option>
                             <option value="229">229 (Kuwait)</option>
+                            <option value="232">232 (MASkargo)</option>
                             <option value="235">235 (Turkish)</option>
                             <option value="312">312 (IndiGo)</option>
                             <option value="607">607 (Etihad)</option>
@@ -2584,7 +2587,7 @@
                     <div class="avatar-dot" style="width:36px; height:36px; font-size:13px;">OP</div>
                     <div>
                         <div class="card-title">Operator Profile & Utilities</div>
-                        <div style="font-size:12px; color:var(--text-secondary);">System logs, supported 20-carrier directory, and API documentation links.</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">System logs, supported 21-carrier directory, and API documentation links.</div>
                     </div>
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal')">Close</button>
@@ -2594,7 +2597,7 @@
                     <div class="segmented">
                         <button class="seg-btn active" onclick="switchProfileTab('alerts', this)">Active Alerts <span id="profileModalAlertCount" class="badge badge-rose" style="margin-left:4px;">0</span></button>
                         <button class="seg-btn" onclick="switchProfileTab('logs', this)">System Logs</button>
-                        <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (20)</button>
+                        <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (21)</button>
                         <button class="seg-btn" onclick="switchProfileTab('api', this)">API & Health</button>
                     </div>
                     <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs(); loadActiveAlerts();">Refresh</button>
@@ -2907,6 +2910,7 @@
             { prefix: '205', name: 'ANA Cargo (NH)', engine: 'iCargo Neo Portal' },
             { prefix: '105', name: 'Finnair Cargo (AY)', engine: 'Offer & Order Portal' },
             { prefix: '016', name: 'United Cargo (UA)', engine: 'Direct Portal' },
+            { prefix: '232', name: 'MASkargo (MH)', engine: 'Direct API' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
@@ -4204,7 +4208,7 @@
                     <div class="kpi-card">
                         <div class="kpi-label">Unsupported (Skipped)</div>
                         <div class="kpi-value">${bd.unsupported_skipped ?? 0}</div>
-                        <div class="kpi-sub">Outside 20-carrier tracking scope</div>
+                        <div class="kpi-sub">Outside 21-carrier tracking scope</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Open System Risks</div>

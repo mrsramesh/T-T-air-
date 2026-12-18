@@ -31,6 +31,7 @@ from dhl_tracker.client import DhlCargoClient, DhlShipmentNotFoundError, DhlTrac
 from ana_tracker.client import AnaCargoClient, AnaShipmentNotFoundError, AnaTrackingError
 from finnair_tracker.client import FinnairCargoClient, FinnairShipmentNotFoundError, FinnairTrackingError
 from united_tracker.client import UnitedCargoClient, UnitedShipmentNotFoundError, UnitedTrackingError
+from maskargo_tracker.client import MaskargoClient, MaskargoShipmentNotFoundError, MaskargoTrackingError
 
 from bulk_tracker.extractor import AWBExtractor, CARRIER_PREFIXES, KNOWN_GLOBAL_IATA_PREFIXES
 from bulk_tracker.models import BulkTrackingSummary, UnifiedTrackingRecord
@@ -78,6 +79,7 @@ class BulkCargoTracker:
             "205": AnaCargoClient(),
             "105": FinnairCargoClient(),
             "016": UnitedCargoClient(),
+            "232": MaskargoClient(),
         }
 
         # Domain level locks to prevent hammering any single airline portal
@@ -319,6 +321,12 @@ class BulkCargoTracker:
                     circuit_breaker.record_success(prefix)
                     return rec
 
+                elif prefix == "232":
+                    res = self.clients["232"].track(raw_awb)
+                    rec = CarrierDataNormalizer.normalize_maskargo(res, raw_awb, time.time() - t0)
+                    circuit_breaker.record_success(prefix)
+                    return rec
+
                 else:
                     return CarrierDataNormalizer.create_error_record(
                         raw_awb, f"Carrier prefix {prefix} not routed", time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
@@ -343,6 +351,7 @@ class BulkCargoTracker:
                 AnaShipmentNotFoundError,
                 FinnairShipmentNotFoundError,
                 UnitedShipmentNotFoundError,
+                MaskargoShipmentNotFoundError,
             ) as e:
                 # Cross-check ParcelsApp once before confirming NOT_FOUND (skip dummy 99999999)
                 if "99999999" not in raw_awb:
