@@ -1168,6 +1168,8 @@
                                 <option value="korean">Korean Air Cargo (180)</option>
                                 <option value="ethiopian">Ethiopian Airlines Cargo (071)</option>
                                 <option value="dhl">DHL Aviation Cargo (615)</option>
+                                <option value="ana">ANA Cargo (205)</option>
+                                <option value="finnair">Finnair Cargo (105)</option>
                             </select>
                         </div>
                         <div class="row-gap">
@@ -1191,6 +1193,8 @@
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('180-66209500')">180-66209500 (Korean MXP)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('071-63859375')">071-63859375 (Ethiopian EBB)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('615-65993620')">615-65993620 (DHL BCN)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('205-86440351')">205-86440351 (ANA NRT)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('105-91453460')">105-91453460 (Finnair ARN)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
@@ -1670,7 +1674,7 @@
                     </div>
 
                     <div class="pipeline-steps" id="safePipelineSteps">
-                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div style="color:var(--text-muted); font-size:11px;">13 Airlines + 6h Cache</div></div>
+                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div style="color:var(--text-muted); font-size:11px;">19 Airlines + 6h Cache</div></div>
                         <div class="pipe-step" data-step="2"><strong>2. Shuffle & Plan</strong><div style="color:var(--text-muted); font-size:11px;">Anti-Pattern Ordering</div></div>
                         <div class="pipe-step" data-step="3"><strong>3. Chunk Tracking</strong><div id="pipeCurrentAwb" style="color:var(--text-muted); font-size:11px;">Serial Stealth Worker</div></div>
                         <div class="pipe-step" data-step="4"><strong>4. Human Cooldown</strong><div style="color:var(--text-muted); font-size:11px;">Random 2-7m Delay</div></div>
@@ -2320,17 +2324,19 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option value="ALL">All 17 Airlines</option>
+                            <option value="ALL">All 19 Airlines</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
                             <option value="071">071 (Ethiopian)</option>
                             <option value="077">077 (EgyptAir)</option>
                             <option value="080">080 (LOT Cargo)</option>
                             <option value="098">098 (Air India)</option>
+                            <option value="105">105 (Finnair)</option>
                             <option value="125">125 (British Airways)</option>
                             <option value="157">157 (Qatar)</option>
                             <option value="176">176 (Emirates)</option>
                             <option value="180">180 (Korean Air)</option>
+                            <option value="205">205 (ANA Cargo)</option>
                             <option value="229">229 (Kuwait)</option>
                             <option value="235">235 (Turkish)</option>
                             <option value="312">312 (IndiGo)</option>
@@ -2575,7 +2581,7 @@
                     <div class="avatar-dot" style="width:36px; height:36px; font-size:13px;">OP</div>
                     <div>
                         <div class="card-title">Operator Profile & Utilities</div>
-                        <div style="font-size:12px; color:var(--text-secondary);">System logs, supported 13-carrier directory, and API documentation links.</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">System logs, supported 19-carrier directory, and API documentation links.</div>
                     </div>
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal')">Close</button>
@@ -2585,7 +2591,7 @@
                     <div class="segmented">
                         <button class="seg-btn active" onclick="switchProfileTab('alerts', this)">Active Alerts <span id="profileModalAlertCount" class="badge badge-rose" style="margin-left:4px;">0</span></button>
                         <button class="seg-btn" onclick="switchProfileTab('logs', this)">System Logs</button>
-                        <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (13)</button>
+                        <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (19)</button>
                         <button class="seg-btn" onclick="switchProfileTab('api', this)">API & Health</button>
                     </div>
                     <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs(); loadActiveAlerts();">Refresh</button>
@@ -2895,6 +2901,8 @@
             { prefix: '180', name: 'Korean Air Cargo (KE)', engine: 'Direct Portal API' },
             { prefix: '071', name: 'Ethiopian Airlines Cargo (ET)', engine: 'Direct Portal' },
             { prefix: '615', name: 'DHL Aviation Cargo (QY)', engine: 'Direct API' },
+            { prefix: '205', name: 'ANA Cargo (NH)', engine: 'iCargo Neo Portal' },
+            { prefix: '105', name: 'Finnair Cargo (AY)', engine: 'Offer & Order Portal' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
@@ -4192,7 +4200,7 @@
                     <div class="kpi-card">
                         <div class="kpi-label">Unsupported (Skipped)</div>
                         <div class="kpi-value">${bd.unsupported_skipped ?? 0}</div>
-                        <div class="kpi-sub">Outside 13-carrier tracking scope</div>
+                        <div class="kpi-sub">Outside 19-carrier tracking scope</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Open System Risks</div>

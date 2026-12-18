@@ -29,6 +29,8 @@ CARRIER_PREFIXES = {
     "180": ("Korean Air Cargo (KE)", "KE"),
     "071": ("Ethiopian Airlines Cargo (ET)", "ET"),
     "615": ("DHL Aviation Cargo (QY)", "QY"),
+    "205": ("ANA Cargo (NH)", "NH"),
+    "105": ("Finnair Cargo (AY)", "AY"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
@@ -43,7 +45,6 @@ KNOWN_GLOBAL_IATA_PREFIXES = {
     "217": ("Thai Airways Cargo", "TG"),
     "618": ("Singapore Airlines Cargo", "SQ"),
     "081": ("Qantas Freight", "QF"),
-    "205": ("All Nippon Airways (ANA Cargo)", "NH"),
     "131": ("Japan Airlines (JAL Cargo)", "JL"),
     "288": ("Air Hong Kong", "LD"),
     "406": ("UPS Air Cargo", "5X"),
@@ -55,7 +56,6 @@ KNOWN_GLOBAL_IATA_PREFIXES = {
     "082": ("Brussels Airlines", "SN"),
     "083": ("South African Airways", "SA"),
     "096": ("Iran Air", "IR"),
-    "105": ("Finnair Cargo", "AY"),
     "114": ("EL AL Israel Airlines", "LY"),
     "117": ("Scandinavian Airlines (SAS)", "SK"),
     "124": ("Air Algerie", "AH"),

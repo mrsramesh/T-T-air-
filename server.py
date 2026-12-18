@@ -49,6 +49,8 @@ from lot_tracker.client import LotCargoClient, LotShipmentNotFoundError, LotTrac
 from korean_tracker.client import KoreanCargoClient, KoreanShipmentNotFoundError, KoreanTrackingError
 from ethiopian_tracker.client import EthiopianCargoClient, EthiopianShipmentNotFoundError, EthiopianTrackingError
 from dhl_tracker.client import DhlCargoClient, DhlShipmentNotFoundError, DhlTrackingError
+from ana_tracker.client import AnaCargoClient, AnaShipmentNotFoundError, AnaTrackingError
+from finnair_tracker.client import FinnairCargoClient, FinnairShipmentNotFoundError, FinnairTrackingError
 from bulk_tracker import (
     BulkCargoTracker,
     AWBExtractor,
@@ -144,6 +146,8 @@ lot_client = LotCargoClient()
 korean_client = KoreanCargoClient()
 ethiopian_client = EthiopianCargoClient()
 dhl_client = DhlCargoClient()
+ana_client = AnaCargoClient()
+finnair_client = FinnairCargoClient()
 bulk_tracker = BulkCargoTracker(max_global_workers=2)
 
 
@@ -198,6 +202,10 @@ def detect_carrier(awb: str) -> str:
         return "ethiopian"
     if cleaned.startswith("615"):
         return "dhl"
+    if cleaned.startswith("205"):
+        return "ana"
+    if cleaned.startswith("105"):
+        return "finnair"
     if len(cleaned) == 8:
         return "kuwait"
     return "airindia"
@@ -226,6 +234,8 @@ def health_check():
             "Korean Air Cargo (KE) (180)",
             "Ethiopian Airlines Cargo (ET) (071)",
             "DHL Aviation Cargo (QY) (615)",
+            "ANA Cargo (NH) (205)",
+            "Finnair Cargo (AY) (105)",
         ],
     }
 
@@ -240,7 +250,7 @@ def track_shipment(
     Track a shipment by AWB number.
     Auto-detects IndiGo CarGo (312), Neos Air Cargo (703), EgyptAir Cargo (077), Qatar Airways (157), Virgin Atlantic (932), British Airways (125), Kuwait Airways (229), Emirates SkyCargo (176), Lufthansa Cargo (020), or Air India (098).
     """
-    target_carrier = carrier if carrier in ("airindia", "lufthansa", "emirates", "kuwait", "britishairways", "virgin", "virginatlantic", "qatar", "qrcargo", "cargoflash", "egyptair", "neos", "wcs", "neosair", "indigo", "6e", "indigocargo", "parcels", "turkish", "tk", "turkishcargo", "etihad", "ey", "etihadcargo", "saudia", "sv", "saudiacargo", "lot", "lo", "lotcargo", "korean", "ke", "koreancargo", "ethiopian", "et", "ethiopiancargo", "dhl", "qy", "dhlcargo") else detect_carrier(awb)
+    target_carrier = carrier if carrier in ("airindia", "lufthansa", "emirates", "kuwait", "britishairways", "virgin", "virginatlantic", "qatar", "qrcargo", "cargoflash", "egyptair", "neos", "wcs", "neosair", "indigo", "6e", "indigocargo", "parcels", "turkish", "tk", "turkishcargo", "etihad", "ey", "etihadcargo", "saudia", "sv", "saudiacargo", "lot", "lo", "lotcargo", "korean", "ke", "koreancargo", "ethiopian", "et", "ethiopiancargo", "dhl", "qy", "dhlcargo", "ana", "nh", "anacargo", "finnair", "ay", "finnaircargo") else detect_carrier(awb)
 
     if not force:
         cached = master_ledger.get_fresh_cached_record(awb, cooldown_hours=6.0)
@@ -345,12 +355,18 @@ def track_shipment(
         elif target_carrier in ("dhl", "qy", "dhlcargo"):
             res = dhl_client.track(awb)
             return {"carrier": "DHL Aviation Cargo (QY)", "carrier_code": "615", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
+        elif target_carrier in ("ana", "nh", "anacargo"):
+            res = ana_client.track(awb)
+            return {"carrier": "ANA Cargo (NH)", "carrier_code": "205", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
+        elif target_carrier in ("finnair", "ay", "finnaircargo"):
+            res = finnair_client.track(awb)
+            return {"carrier": "Finnair Cargo (AY)", "carrier_code": "105", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
         else:
             res = ai_client.track(awb)
             return {"carrier": "Air India Cargo", "carrier_code": "098", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
-    except (AWBNotFoundException, EmiratesShipmentNotFoundError, KuwaitShipmentNotFoundError, ParcelsShipmentNotFoundError, VirginShipmentNotFoundError, QatarShipmentNotFoundError, CargoFlashShipmentNotFoundError, NeosShipmentNotFoundError, IndigoShipmentNotFoundError, TurkishShipmentNotFoundError, EtihadShipmentNotFoundError, SaudiaShipmentNotFoundError, LotShipmentNotFoundError, KoreanShipmentNotFoundError, EthiopianShipmentNotFoundError, DhlShipmentNotFoundError, ValueError) as e:
+    except (AWBNotFoundException, EmiratesShipmentNotFoundError, KuwaitShipmentNotFoundError, ParcelsShipmentNotFoundError, VirginShipmentNotFoundError, QatarShipmentNotFoundError, CargoFlashShipmentNotFoundError, NeosShipmentNotFoundError, IndigoShipmentNotFoundError, TurkishShipmentNotFoundError, EtihadShipmentNotFoundError, SaudiaShipmentNotFoundError, LotShipmentNotFoundError, KoreanShipmentNotFoundError, EthiopianShipmentNotFoundError, DhlShipmentNotFoundError, AnaShipmentNotFoundError, FinnairShipmentNotFoundError, ValueError) as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except (AirIndiaTrackerException, EmiratesTrackingError, KuwaitTrackingError, ParcelsTrackingError, VirginTrackingError, QatarTrackingError, CargoFlashTrackingError, NeosTrackingError, IndigoTrackingError, TurkishTrackingError, EtihadTrackingError, SaudiaTrackingError, LotTrackingError, KoreanTrackingError, EthiopianTrackingError, DhlTrackingError) as e:
+    except (AirIndiaTrackerException, EmiratesTrackingError, KuwaitTrackingError, ParcelsTrackingError, VirginTrackingError, QatarTrackingError, CargoFlashTrackingError, NeosTrackingError, IndigoTrackingError, TurkishTrackingError, EtihadTrackingError, SaudiaTrackingError, LotTrackingError, KoreanTrackingError, EthiopianTrackingError, DhlTrackingError, AnaTrackingError, FinnairTrackingError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal tracking error: {e}")
@@ -361,7 +377,7 @@ def track_batch(payload: BatchTrackRequest):
     """Track multiple AWBs concurrently across multiple carriers."""
     results = {}
     for awb in payload.awbs:
-        target = payload.carrier if payload.carrier in ("airindia", "lufthansa", "emirates", "kuwait", "britishairways", "virgin", "virginatlantic", "qatar", "qrcargo", "cargoflash", "egyptair", "neos", "wcs", "neosair", "indigo", "6e", "indigocargo", "parcels", "turkish", "tk", "turkishcargo", "etihad", "ey", "etihadcargo", "saudia", "sv", "saudiacargo", "lot", "lo", "lotcargo", "korean", "ke", "koreancargo", "ethiopian", "et", "ethiopiancargo", "dhl", "qy", "dhlcargo") else detect_carrier(awb)
+        target = payload.carrier if payload.carrier in ("airindia", "lufthansa", "emirates", "kuwait", "britishairways", "virgin", "virginatlantic", "qatar", "qrcargo", "cargoflash", "egyptair", "neos", "wcs", "neosair", "indigo", "6e", "indigocargo", "parcels", "turkish", "tk", "turkishcargo", "etihad", "ey", "etihadcargo", "saudia", "sv", "saudiacargo", "lot", "lo", "lotcargo", "korean", "ke", "koreancargo", "ethiopian", "et", "ethiopiancargo", "dhl", "qy", "dhlcargo", "ana", "nh", "anacargo", "finnair", "ay", "finnaircargo") else detect_carrier(awb)
         try:
             if target in ("indigo", "6e", "indigocargo"):
                 results[awb] = {"carrier": "IndiGo CarGo (6E)", "status": "success", "data": indigo_client.track(awb).model_dump() if hasattr(indigo_client.track(awb), "model_dump") else indigo_client.track(awb).dict()}
@@ -399,6 +415,12 @@ def track_batch(payload: BatchTrackRequest):
             elif target in ("dhl", "qy", "dhlcargo"):
                 res_dhl = dhl_client.track(awb)
                 results[awb] = {"carrier": "DHL Aviation Cargo (QY)", "status": "success", "data": res_dhl.model_dump() if hasattr(res_dhl, "model_dump") else res_dhl.dict()}
+            elif target in ("ana", "nh", "anacargo"):
+                res_ana = ana_client.track(awb)
+                results[awb] = {"carrier": "ANA Cargo (NH)", "status": "success", "data": res_ana.model_dump() if hasattr(res_ana, "model_dump") else res_ana.dict()}
+            elif target in ("finnair", "ay", "finnaircargo"):
+                res_ay = finnair_client.track(awb)
+                results[awb] = {"carrier": "Finnair Cargo (AY)", "status": "success", "data": res_ay.model_dump() if hasattr(res_ay, "model_dump") else res_ay.dict()}
             else:
                 results[awb] = {"carrier": "Air India Cargo", "status": "success", "data": ai_client.track(awb).model_dump() if hasattr(ai_client.track(awb), "model_dump") else ai_client.track(awb).dict()}
         except Exception as e:
