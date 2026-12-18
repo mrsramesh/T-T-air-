@@ -31,12 +31,12 @@ CARRIER_PREFIXES = {
     "615": ("DHL Aviation Cargo (QY)", "QY"),
     "205": ("ANA Cargo (NH)", "NH"),
     "105": ("Finnair Cargo (AY)", "AY"),
+    "016": ("United Cargo (UA)", "UA"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
 KNOWN_GLOBAL_IATA_PREFIXES = {
     "014": ("Air Canada Cargo", "AC"),
-    "016": ("United Airlines Cargo", "UA"),
     "001": ("American Airlines Cargo", "AA"),
     "006": ("Delta Cargo", "DL"),
     "057": ("Air France Cargo", "AF"),

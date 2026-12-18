@@ -82,6 +82,7 @@ CARRIER_CONTACTS: Dict[str, Dict[str, Any]] = {
     "615": {"carrier": "DHL Aviation Cargo", "email": "", "claims_team": "DHL Aviation Cargo Desk", "portal": "https://aviationcargo.dhl.com/track/", "verified": False},
     "205": {"carrier": "ANA Cargo", "email": "", "claims_team": "ANA Cargo Desk", "portal": "https://www.anacargo.jp/en/int/", "verified": False},
     "105": {"carrier": "Finnair Cargo", "email": "", "claims_team": "Finnair Cargo Desk", "portal": "https://cargo.finnair.com/api/offerandorder/", "verified": False},
+    "016": {"carrier": "United Cargo", "email": "", "claims_team": "United Cargo Desk", "portal": "https://www.unitedcargo.com/en/us/track/awb/", "verified": False},
 }
 
 LEARNED_PLAYBOOK = {
