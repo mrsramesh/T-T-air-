@@ -286,11 +286,7 @@ def health_check():
             "Japan Airlines Cargo (JL) (131)",
             "China Airlines Cargo (CI) (297)",
             "EVA Air Cargo (BR) (695)",
-            *[
-                f"{name} ({prefix})"
-                for prefix, (name, _) in PATHFINDER_DEFAULT_CARRIERS.items()
-                if prefix not in {"157", "217", "932"}
-            ],
+            "Pathfinder Direct API (46 Airlines: 612, 001, 006, 999, 988, 603, 706, 047, 230, ...)",
         ],
     }
 

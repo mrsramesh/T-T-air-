@@ -1694,7 +1694,7 @@
                     </div>
 
                     <div class="pipeline-steps" id="safePipelineSteps">
-                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div id="preFilterCarrierCount" style="color:var(--text-muted); font-size:11px;">71 Airlines + 6h Cache</div></div>
+                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div id="preFilterCarrierCount" style="color:var(--text-muted); font-size:11px;">29 Airlines + 6h Cache</div></div>
                         <div class="pipe-step" data-step="2"><strong>2. Shuffle & Plan</strong><div style="color:var(--text-muted); font-size:11px;">Anti-Pattern Ordering</div></div>
                         <div class="pipe-step" data-step="3"><strong>3. Chunk Tracking</strong><div id="pipeCurrentAwb" style="color:var(--text-muted); font-size:11px;">Serial Stealth Worker</div></div>
                         <div class="pipe-step" data-step="4"><strong>4. Human Cooldown</strong><div style="color:var(--text-muted); font-size:11px;">Random 2-7m Delay</div></div>
@@ -2344,7 +2344,7 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option id="allAirlinesOption" value="ALL">All 71 Airlines</option>
+                            <option id="allAirlinesOption" value="ALL">All 29 Airlines</option>
                             <option value="016">016 (United Cargo)</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
@@ -2442,7 +2442,7 @@
                 <a class="footer-link" href="/docs" target="_blank">API Docs</a>
             </div>
             <div class="row-gap">
-                <span id="footerAirlineCount" class="badge badge-neutral">71 Airline Engines</span>
+                <span id="footerAirlineCount" class="badge badge-neutral">29 Airline Engines</span>
                 <span class="mono" style="font-size:11.5px; color:var(--text-muted);">v11.0 Production</span>
             </div>
         </div>
@@ -2610,7 +2610,7 @@
                     <div class="avatar-dot" style="width:36px; height:36px; font-size:13px;">OP</div>
                     <div>
                         <div class="card-title">Operator Profile & Utilities</div>
-                        <div id="profileCarriersSubtitle" style="font-size:12px; color:var(--text-secondary);">System logs, supported 71-carrier directory, and API documentation links.</div>
+                        <div id="profileCarriersSubtitle" style="font-size:12px; color:var(--text-secondary);">System logs, supported 29-carrier directory, and API documentation links.</div>
                     </div>
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal')">Close</button>
@@ -2620,7 +2620,7 @@
                     <div class="segmented">
                         <button class="seg-btn active" onclick="switchProfileTab('alerts', this)">Active Alerts <span id="profileModalAlertCount" class="badge badge-rose" style="margin-left:4px;">0</span></button>
                         <button class="seg-btn" onclick="switchProfileTab('logs', this)">System Logs</button>
-                        <button id="profileCarriersTabBtn" class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (71)</button>
+                        <button id="profileCarriersTabBtn" class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (29)</button>
                         <button class="seg-btn" onclick="switchProfileTab('api', this)">API & Health</button>
                     </div>
                     <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs(); loadActiveAlerts();">Refresh</button>
@@ -2940,50 +2940,8 @@
             { prefix: '141', name: 'Flydubai Cargo (FZ)', engine: 'Direct OAuth API' },
             { prefix: '131', name: 'Japan Airlines Cargo (JL)', engine: 'Direct HTTP + HTML' },
             { prefix: '297', name: 'China Airlines Cargo (CI)', engine: 'Direct GraphQL API' },
-            { prefix: '612', name: 'TUI fly Belgium / TB Cargo (TB)', engine: 'Pathfinder Direct API' },
-            { prefix: '001', name: 'American Airlines Cargo (AA)', engine: 'Pathfinder Direct API' },
-            { prefix: '006', name: 'Delta Cargo (DL)', engine: 'Pathfinder Direct API' },
-            { prefix: '999', name: 'Air China Cargo (CA)', engine: 'Pathfinder Direct API' },
-            { prefix: '988', name: 'Asiana Airlines Cargo (OZ)', engine: 'Pathfinder Direct API' },
-            { prefix: '603', name: 'SriLankan Cargo (UL)', engine: 'Pathfinder Direct API' },
-            { prefix: '706', name: 'Kenya Airways Cargo (KQ)', engine: 'Pathfinder Direct API' },
-            { prefix: '047', name: 'TAP Air Portugal Cargo (TP)', engine: 'Pathfinder Direct API' },
-            { prefix: '230', name: 'Copa Airlines Cargo (CM)', engine: 'Pathfinder Direct API' },
-            { prefix: '734', name: 'LATAM Cargo Chile / 4M (734)', engine: 'Pathfinder Direct API' },
-            { prefix: '130', name: 'Fly One Cargo (5F)', engine: 'Pathfinder Direct API' },
-            { prefix: '406', name: 'UPS Airlines Cargo (5X)', engine: 'Pathfinder Direct API' },
-            { prefix: '369', name: 'Atlas Air Cargo (5Y)', engine: 'Pathfinder Direct API' },
-            { prefix: '919', name: 'Air Kiribati Cargo (6K)', engine: 'Pathfinder Direct API' },
-            { prefix: '572', name: 'Air Moldova Cargo (9U)', engine: 'Pathfinder Direct API' },
-            { prefix: '577', name: 'Azul Cargo (AD)', engine: 'Pathfinder Direct API' },
-            { prefix: '139', name: 'Aeromexico Cargo (AM)', engine: 'Pathfinder Direct API' },
-            { prefix: '147', name: 'Royal Air Maroc Cargo (AT)', engine: 'Pathfinder Direct API' },
-            { prefix: '396', name: 'French bee Cargo (BF)', engine: 'Pathfinder Direct API' },
-            { prefix: '672', name: 'Royal Brunei Cargo (BI)', engine: 'Pathfinder Direct API' },
-            { prefix: '503', name: 'Corendon Dutch Airlines (CD)', engine: 'Pathfinder Direct API' },
-            { prefix: '596', name: 'Nok Air Cargo (DD)', engine: 'Pathfinder Direct API' },
-            { prefix: '881', name: 'Condor Cargo (DE)', engine: 'Pathfinder Direct API' },
-            { prefix: '630', name: 'Sunclass Airlines (DK)', engine: 'Pathfinder Direct API' },
-            { prefix: '783', name: 'Iberojet Cargo (E9)', engine: 'Pathfinder Direct API' },
-            { prefix: '827', name: 'Emerald Airlines (EA)', engine: 'Pathfinder Direct API' },
-            { prefix: '072', name: 'Gulf Air Cargo (GF)', engine: 'Pathfinder Direct API' },
-            { prefix: '715', name: 'Thomas Cook / HQ Cargo (HQ)', engine: 'Pathfinder Direct API' },
-            { prefix: '543', name: 'Aerocaribbean / JK Cargo (JK)', engine: 'Pathfinder Direct API' },
-            { prefix: '115', name: 'Air Serbia Cargo (JU)', engine: 'Pathfinder Direct API' },
-            { prefix: '142', name: 'Air Belgium Cargo (KF)', engine: 'Pathfinder Direct API' },
-            { prefix: '114', name: 'EL AL Cargo (LY)', engine: 'Pathfinder Direct API' },
-            { prefix: '076', name: 'Middle East Airlines Cargo (ME)', engine: 'Pathfinder Direct API' },
-            { prefix: '239', name: 'Air Mauritius Cargo (MK)', engine: 'Pathfinder Direct API' },
-            { prefix: '224', name: 'PLAY Cargo (OG)', engine: 'Pathfinder Direct API' },
-            { prefix: '010', name: 'SkyUp Airlines Cargo (PQ)', engine: 'Pathfinder Direct API' },
-            { prefix: '079', name: 'Philippine Airlines Cargo (PR)', engine: 'Pathfinder Direct API' },
-            { prefix: '923', name: 'Corsair Cargo (SS)', engine: 'Pathfinder Direct API' },
-            { prefix: '649', name: 'Air Transat Cargo (TS)', engine: 'Pathfinder Direct API' },
-            { prefix: '863', name: 'Thai Vietjet Air Cargo (VZ)', engine: 'Pathfinder Direct API' },
-            { prefix: '395', name: 'Corendon Airlines Cargo (XC)', engine: 'Pathfinder Direct API' },
-            { prefix: '350', name: 'Air Premia Cargo (YP)', engine: 'Pathfinder Direct API' },
-            { prefix: '839', name: 'Eastar Jet Cargo (ZE)', engine: 'Pathfinder Direct API' },
             { prefix: '695', name: 'EVA Air Cargo (BR)', engine: 'Direct HTTP + Session' },
+            { prefix: 'PF-46', name: 'Pathfinder Multi-Carrier (TB 612, AA 001, DL 006, CA 999, OZ 988, UL 603, KQ 706, TP 047, CM 230, QR 157, TG 217, VS 932, 4M 734, 5F 130, 5X 406, 5Y 369, 6K 919, 9U 572, AD 577, AM 139, AT 147, BF 396, BI 672, CD 503, DD 596, DE 881, DK 630, E9 783, EA 827, GF 072, HQ 715, JK 543, JU 115, KF 142, LY 114, ME 076, MK 239, OG 224, PQ 010, PR 079, SS 923, TS 649, VZ 863, XC 395, YP 350, ZE 839)', engine: 'Pathfinder Direct API (46 Claimed)' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
@@ -4281,7 +4239,7 @@
                     <div class="kpi-card">
                         <div class="kpi-label">Unsupported (Skipped)</div>
                         <div class="kpi-value">${bd.unsupported_skipped ?? 0}</div>
-                        <div id="unsupportedCarrierScopeSub" class="kpi-sub">Outside 71-carrier tracking scope</div>
+                        <div id="unsupportedCarrierScopeSub" class="kpi-sub">Outside 29-carrier tracking scope</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Open System Risks</div>
