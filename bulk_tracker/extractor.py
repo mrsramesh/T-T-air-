@@ -36,6 +36,7 @@ CARRIER_PREFIXES = {
     "074": ("KLM / AFKL Cargo (KL)", "KL"),
     "217": ("Thai Airways Cargo (TG)", "TG"),
     "771": ("Azerbaijan Airlines Cargo (J2)", "J2"),
+    "141": ("Flydubai Cargo (FZ)", "FZ"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
