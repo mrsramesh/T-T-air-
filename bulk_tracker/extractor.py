@@ -11,7 +11,10 @@ from typing import BinaryIO, List, Set, Union
 import openpyxl
 
 
+from pathfinder_tracker.constants import PATHFINDER_DEFAULT_CARRIERS
+
 CARRIER_PREFIXES = {
+    **{k: v for k, v in PATHFINDER_DEFAULT_CARRIERS.items()},
     "312": ("IndiGo CarGo", "6E"),
     "703": ("Neos Air Cargo", "NO"),
     "077": ("EgyptAir Cargo", "MS"),
@@ -39,6 +42,7 @@ CARRIER_PREFIXES = {
     "141": ("Flydubai Cargo (FZ)", "FZ"),
     "131": ("Japan Airlines Cargo (JL)", "JL"),
     "297": ("China Airlines Cargo (CI)", "CI"),
+    "695": ("EVA Air Cargo (BR)", "BR"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping

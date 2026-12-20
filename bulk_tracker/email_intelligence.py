@@ -90,7 +90,21 @@ CARRIER_CONTACTS: Dict[str, Dict[str, Any]] = {
     "141": {"carrier": "Flydubai Cargo", "email": "", "claims_team": "Flydubai Cargo Desk", "portal": "https://prdonofz.accelya.io/app/offerandorder/", "verified": False},
     "131": {"carrier": "Japan Airlines Cargo", "email": "", "claims_team": "JAL Cargo Desk", "portal": "https://www.cargoweb2.jal.co.jp/JalCargoWeb/en/intlTracing.do", "verified": False},
     "297": {"carrier": "China Airlines Cargo", "email": "", "claims_team": "China Airlines Cargo Desk", "portal": "https://icargowebportal.china-airlines.com/icargoneoportal/app/main/", "verified": False},
+    "695": {"carrier": "EVA Air Cargo", "email": "", "claims_team": "EVA Air Cargo Desk", "portal": "https://www.brcargo.com/NEC_WEB/Tracking/QuickTracking/Index", "verified": False},
 }
+
+from pathfinder_tracker.constants import PATHFINDER_DEFAULT_CARRIERS as _PF_CARRIERS, PF_BASE_URL as _PF_URL
+for _pf_prefix, (_pf_name, _) in _PF_CARRIERS.items():
+    CARRIER_CONTACTS.setdefault(
+        _pf_prefix,
+        {
+            "carrier": _pf_name,
+            "email": "",
+            "claims_team": f"{_pf_name} Desk",
+            "portal": _PF_URL,
+            "verified": False,
+        },
+    )
 
 LEARNED_PLAYBOOK = {
     "company": "HN-One Freight Private Limited.",

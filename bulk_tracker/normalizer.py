@@ -825,6 +825,62 @@ class CarrierDataNormalizer:
         )
 
     @classmethod
+    def normalize_pathfinder(cls, res: Any, raw_input: str, elapsed_sec: float) -> UnifiedTrackingRecord:
+        ov = res.overview
+        status_category = cls._classify_status(ov.status or ov.latest_activity)
+        fl_str = ", ".join(dict.fromkeys(f.flight_no.strip() for f in res.flights if getattr(f, "flight_no", None))) if res.flights else None
+        raw_dict = res.model_dump() if hasattr(res, "model_dump") else res.dict()
+        return UnifiedTrackingRecord(
+            awb=ov.formatted_awb,
+            raw_input=raw_input,
+            carrier_prefix=res.carrier_prefix,
+            carrier_name=res.carrier,
+            carrier_code=res.carrier_code,
+            status=status_category,
+            status_detail=ov.latest_activity or ov.status,
+            origin=ov.origin,
+            destination=ov.dest,
+            route=ov.route,
+            pieces=ov.pieces,
+            weight=ov.weight,
+            volume=ov.volume,
+            flight_details=fl_str,
+            latest_activity=ov.latest_activity,
+            latest_location=ov.latest_station or (ov.dest if status_category == "DELIVERED" else ov.origin),
+            consignee_issued_to=ov.product_name,
+            execution_time_sec=round(elapsed_sec, 3),
+            raw_data=raw_dict,
+        )
+
+    @classmethod
+    def normalize_br(cls, res: Any, raw_input: str, elapsed_sec: float) -> UnifiedTrackingRecord:
+        ov = res.overview
+        status_category = cls._classify_status(ov.status or ov.latest_activity)
+        fl_str = ", ".join(dict.fromkeys(f.flight_no.strip() for f in res.flights if getattr(f, "flight_no", None))) if res.flights else None
+        raw_dict = res.model_dump() if hasattr(res, "model_dump") else res.dict()
+        return UnifiedTrackingRecord(
+            awb=ov.formatted_awb,
+            raw_input=raw_input,
+            carrier_prefix="695",
+            carrier_name="EVA Air Cargo (BR)",
+            carrier_code="BR",
+            status=status_category,
+            status_detail=ov.latest_activity or ov.current_status or ov.status,
+            origin=ov.origin,
+            destination=ov.destination,
+            route=ov.route,
+            pieces=ov.pieces,
+            weight=ov.gross_weight,
+            volume=None,
+            flight_details=fl_str,
+            latest_activity=ov.latest_activity,
+            latest_location=ov.latest_station or (ov.destination if status_category == "DELIVERED" else ov.origin),
+            consignee_issued_to=ov.product_name,
+            execution_time_sec=round(elapsed_sec, 3),
+            raw_data=raw_dict,
+        )
+
+    @classmethod
     def create_error_record(
         cls,
         awb_input: str,

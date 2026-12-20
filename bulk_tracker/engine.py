@@ -38,6 +38,9 @@ from j2_tracker.client import J2CargoClient, J2ShipmentNotFoundError, J2Tracking
 from fz_tracker.client import FZCargoClient, FZShipmentNotFoundError, FZTrackingError
 from jl_tracker.client import JLCargoClient, JLShipmentNotFoundError, JLTrackingError
 from ci_tracker.client import CICargoClient, CIShipmentNotFoundError, CITrackingError
+from pathfinder_tracker.client import PathfinderClient, PFShipmentNotFoundError, PFTrackingError
+from pathfinder_tracker.constants import PATHFINDER_DEFAULT_CARRIERS
+from br_tracker.client import BRCargoClient, BRShipmentNotFoundError, BRTrackingError
 
 from bulk_tracker.extractor import AWBExtractor, CARRIER_PREFIXES, KNOWN_GLOBAL_IATA_PREFIXES
 from bulk_tracker.models import BulkTrackingSummary, UnifiedTrackingRecord
@@ -63,8 +66,10 @@ class BulkCargoTracker:
         self.max_domain_workers = max_domain_workers
         self.safe_mode = safe_mode
 
-        # Singleton carrier clients
+        self._pathfinder_client = PathfinderClient()
+        # Singleton carrier clients (dedicated trackers take priority over Pathfinder)
         self.clients = {
+            **{prefix: self._pathfinder_client for prefix in PATHFINDER_DEFAULT_CARRIERS},
             "312": IndigoCargoClient(),
             "703": NeosCargoClient(),
             "077": CargoFlashClient(),
@@ -92,6 +97,7 @@ class BulkCargoTracker:
             "141": FZCargoClient(),
             "131": JLCargoClient(),
             "297": CICargoClient(),
+            "695": BRCargoClient(),
         }
 
         # Domain level locks to prevent hammering any single airline portal
@@ -375,6 +381,18 @@ class BulkCargoTracker:
                     circuit_breaker.record_success(prefix)
                     return rec
 
+                elif prefix == "695":
+                    res = self.clients["695"].track(raw_awb)
+                    rec = CarrierDataNormalizer.normalize_br(res, raw_awb, time.time() - t0)
+                    circuit_breaker.record_success(prefix)
+                    return rec
+
+                elif isinstance(self.clients.get(prefix), PathfinderClient):
+                    res = self.clients[prefix].track(raw_awb)
+                    rec = CarrierDataNormalizer.normalize_pathfinder(res, raw_awb, time.time() - t0)
+                    circuit_breaker.record_success(prefix)
+                    return rec
+
                 else:
                     return CarrierDataNormalizer.create_error_record(
                         raw_awb, f"Carrier prefix {prefix} not routed", time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
@@ -406,6 +424,8 @@ class BulkCargoTracker:
                 FZShipmentNotFoundError,
                 JLShipmentNotFoundError,
                 CIShipmentNotFoundError,
+                PFShipmentNotFoundError,
+                BRShipmentNotFoundError,
             ) as e:
                 # Cross-check ParcelsApp once before confirming NOT_FOUND (skip dummy 99999999)
                 if "99999999" not in raw_awb:

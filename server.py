@@ -59,6 +59,9 @@ from j2_tracker.client import J2CargoClient, J2ShipmentNotFoundError, J2Tracking
 from fz_tracker.client import FZCargoClient, FZShipmentNotFoundError, FZTrackingError
 from jl_tracker.client import JLCargoClient, JLShipmentNotFoundError, JLTrackingError
 from ci_tracker.client import CICargoClient, CIShipmentNotFoundError, CITrackingError
+from pathfinder_tracker.client import PathfinderClient, PFShipmentNotFoundError, PFTrackingError
+from pathfinder_tracker.constants import PATHFINDER_DEFAULT_CARRIERS
+from br_tracker.client import BRCargoClient, BRShipmentNotFoundError, BRTrackingError
 from bulk_tracker import (
     BulkCargoTracker,
     AWBExtractor,
@@ -164,6 +167,8 @@ j2_client = J2CargoClient()
 fz_client = FZCargoClient()
 jl_client = JLCargoClient()
 ci_client = CICargoClient()
+pathfinder_client = PathfinderClient()
+br_client = BRCargoClient()
 bulk_tracker = BulkCargoTracker(max_global_workers=2)
 
 
@@ -238,6 +243,10 @@ def detect_carrier(awb: str) -> str:
         return "jl"
     if cleaned.startswith("297"):
         return "ci"
+    if cleaned.startswith("695"):
+        return "br"
+    if len(cleaned) >= 3 and cleaned[:3] in PATHFINDER_DEFAULT_CARRIERS:
+        return "pathfinder"
     if len(cleaned) == 8:
         return "kuwait"
     return "airindia"
@@ -276,6 +285,12 @@ def health_check():
             "Flydubai Cargo (FZ) (141)",
             "Japan Airlines Cargo (JL) (131)",
             "China Airlines Cargo (CI) (297)",
+            "EVA Air Cargo (BR) (695)",
+            *[
+                f"{name} ({prefix})"
+                for prefix, (name, _) in PATHFINDER_DEFAULT_CARRIERS.items()
+                if prefix not in {"157", "217", "932"}
+            ],
         ],
     }
 
@@ -425,12 +440,18 @@ def track_shipment(
         elif target_carrier in ("ci", "chinaairlines", "cal"):
             res = ci_client.track(awb)
             return {"carrier": "China Airlines Cargo (CI)", "carrier_code": "297", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
+        elif target_carrier in ("pathfinder", "pf"):
+            res = pathfinder_client.track(awb)
+            return {"carrier": res.carrier, "carrier_code": res.carrier_prefix, "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
+        elif target_carrier in ("br", "eva", "evaair"):
+            res = br_client.track(awb)
+            return {"carrier": "EVA Air Cargo (BR)", "carrier_code": "695", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
         else:
             res = ai_client.track(awb)
             return {"carrier": "Air India Cargo", "carrier_code": "098", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
-    except (AWBNotFoundException, EmiratesShipmentNotFoundError, KuwaitShipmentNotFoundError, ParcelsShipmentNotFoundError, VirginShipmentNotFoundError, QatarShipmentNotFoundError, CargoFlashShipmentNotFoundError, NeosShipmentNotFoundError, IndigoShipmentNotFoundError, TurkishShipmentNotFoundError, EtihadShipmentNotFoundError, SaudiaShipmentNotFoundError, LotShipmentNotFoundError, KoreanShipmentNotFoundError, EthiopianShipmentNotFoundError, DhlShipmentNotFoundError, AnaShipmentNotFoundError, FinnairShipmentNotFoundError, UnitedShipmentNotFoundError, MaskargoShipmentNotFoundError, AfklShipmentNotFoundError, ThaiShipmentNotFoundError, J2ShipmentNotFoundError, FZShipmentNotFoundError, JLShipmentNotFoundError, CIShipmentNotFoundError, ValueError) as e:
+    except (AWBNotFoundException, EmiratesShipmentNotFoundError, KuwaitShipmentNotFoundError, ParcelsShipmentNotFoundError, VirginShipmentNotFoundError, QatarShipmentNotFoundError, CargoFlashShipmentNotFoundError, NeosShipmentNotFoundError, IndigoShipmentNotFoundError, TurkishShipmentNotFoundError, EtihadShipmentNotFoundError, SaudiaShipmentNotFoundError, LotShipmentNotFoundError, KoreanShipmentNotFoundError, EthiopianShipmentNotFoundError, DhlShipmentNotFoundError, AnaShipmentNotFoundError, FinnairShipmentNotFoundError, UnitedShipmentNotFoundError, MaskargoShipmentNotFoundError, AfklShipmentNotFoundError, ThaiShipmentNotFoundError, J2ShipmentNotFoundError, FZShipmentNotFoundError, JLShipmentNotFoundError, CIShipmentNotFoundError, PFShipmentNotFoundError, BRShipmentNotFoundError, ValueError) as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except (AirIndiaTrackerException, EmiratesTrackingError, KuwaitTrackingError, ParcelsTrackingError, VirginTrackingError, QatarTrackingError, CargoFlashTrackingError, NeosTrackingError, IndigoTrackingError, TurkishTrackingError, EtihadTrackingError, SaudiaTrackingError, LotTrackingError, KoreanTrackingError, EthiopianTrackingError, DhlTrackingError, AnaTrackingError, FinnairTrackingError, UnitedTrackingError, MaskargoTrackingError, AfklTrackingError, ThaiTrackingError, J2TrackingError, FZTrackingError, JLTrackingError, CITrackingError) as e:
+    except (AirIndiaTrackerException, EmiratesTrackingError, KuwaitTrackingError, ParcelsTrackingError, VirginTrackingError, QatarTrackingError, CargoFlashTrackingError, NeosTrackingError, IndigoTrackingError, TurkishTrackingError, EtihadTrackingError, SaudiaTrackingError, LotTrackingError, KoreanTrackingError, EthiopianTrackingError, DhlTrackingError, AnaTrackingError, FinnairTrackingError, UnitedTrackingError, MaskargoTrackingError, AfklTrackingError, ThaiTrackingError, J2TrackingError, FZTrackingError, JLTrackingError, CITrackingError, PFTrackingError, BRTrackingError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal tracking error: {e}")
@@ -509,6 +530,12 @@ def track_batch(payload: BatchTrackRequest):
             elif target in ("ci", "chinaairlines", "cal"):
                 res_ci = ci_client.track(awb)
                 results[awb] = {"carrier": "China Airlines Cargo (CI)", "status": "success", "data": res_ci.model_dump() if hasattr(res_ci, "model_dump") else res_ci.dict()}
+            elif target in ("pathfinder", "pf"):
+                res_pf = pathfinder_client.track(awb)
+                results[awb] = {"carrier": res_pf.carrier, "status": "success", "data": res_pf.model_dump() if hasattr(res_pf, "model_dump") else res_pf.dict()}
+            elif target in ("br", "eva", "evaair"):
+                res_br = br_client.track(awb)
+                results[awb] = {"carrier": "EVA Air Cargo (BR)", "status": "success", "data": res_br.model_dump() if hasattr(res_br, "model_dump") else res_br.dict()}
             else:
                 results[awb] = {"carrier": "Air India Cargo", "status": "success", "data": ai_client.track(awb).model_dump() if hasattr(ai_client.track(awb), "model_dump") else ai_client.track(awb).dict()}
         except Exception as e:
