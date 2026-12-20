@@ -35,6 +35,7 @@ CARRIER_PREFIXES = {
     "232": ("MASkargo (MH)", "MH"),
     "074": ("KLM / AFKL Cargo (KL)", "KL"),
     "217": ("Thai Airways Cargo (TG)", "TG"),
+    "771": ("Azerbaijan Airlines Cargo (J2)", "J2"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping

@@ -35,3 +35,5 @@ point 10 (074 KLM / AFKL Cargo - WIP Note):
 - Next steps when continuing:
   1. Register free API key at https://developer.airfranceklm.com/ and add AFKL_API_KEY to .env for <1s official API tracking (074 & 057), OR
   2. Rely on Email Intelligence (bulk_tracker/email_intelligence.py) + add UNREACHABLE 1-click portal card in UI (like Turkish 235).
+
+  

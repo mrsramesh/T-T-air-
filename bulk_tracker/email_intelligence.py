@@ -86,6 +86,7 @@ CARRIER_CONTACTS: Dict[str, Dict[str, Any]] = {
     "232": {"carrier": "MASkargo", "email": "", "claims_team": "MASkargo Desk", "portal": "https://www.maskargo.com/en/shipment-tracking.html", "verified": False},
     "074": {"carrier": "KLM / AFKL Cargo", "email": "", "claims_team": "AFKL Cargo Desk", "portal": "https://www.afklcargo.com/mycargo/shipment/detail/", "verified": False},
     "217": {"carrier": "Thai Airways Cargo", "email": "", "claims_team": "Thai Cargo Desk", "portal": "https://chorus.thaicargo.com/skychain/app", "verified": False},
+    "771": {"carrier": "Azerbaijan Airlines Cargo", "email": "", "claims_team": "J2 Cargo Desk", "portal": "https://track.champ.aero/J2", "verified": False},
 }
 
 LEARNED_PLAYBOOK = {

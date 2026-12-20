@@ -1174,6 +1174,7 @@
                                 <option value="maskargo">MASkargo (232)</option>
                                 <option value="afkl">KLM / AFKL Cargo (074)</option>
                                 <option value="thai">Thai Airways Cargo (217)</option>
+                                <option value="j2">Azerbaijan Airlines Cargo (771)</option>
                             </select>
                         </div>
                         <div class="row-gap">
@@ -1203,6 +1204,7 @@
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('232-18751202')">232-18751202 (MASkargo CAN)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('074-48893154')">074-48893154 (KLM / AFKL)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('217-11075046')">217-11075046 (Thai CGK)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('771-12500865')">771-12500865 (J2 TAS)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
@@ -1682,7 +1684,7 @@
                     </div>
 
                     <div class="pipeline-steps" id="safePipelineSteps">
-                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div style="color:var(--text-muted); font-size:11px;">23 Airlines + 6h Cache</div></div>
+                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div style="color:var(--text-muted); font-size:11px;">24 Airlines + 6h Cache</div></div>
                         <div class="pipe-step" data-step="2"><strong>2. Shuffle & Plan</strong><div style="color:var(--text-muted); font-size:11px;">Anti-Pattern Ordering</div></div>
                         <div class="pipe-step" data-step="3"><strong>3. Chunk Tracking</strong><div id="pipeCurrentAwb" style="color:var(--text-muted); font-size:11px;">Serial Stealth Worker</div></div>
                         <div class="pipe-step" data-step="4"><strong>4. Human Cooldown</strong><div style="color:var(--text-muted); font-size:11px;">Random 2-7m Delay</div></div>
@@ -2332,7 +2334,7 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option value="ALL">All 23 Airlines</option>
+                            <option value="ALL">All 24 Airlines</option>
                             <option value="016">016 (United Cargo)</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
@@ -2355,6 +2357,7 @@
                             <option value="607">607 (Etihad)</option>
                             <option value="615">615 (DHL Aviation)</option>
                             <option value="703">703 (Neos)</option>
+                            <option value="771">771 (Azerbaijan J2)</option>
                             <option value="932">932 (Virgin)</option>
                         </select>
                         <button id="selfHealBtn" class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="runSelfHealProblems()" title="Automatically retry failing AWBs using multi-source real-data fallback">⚡ Self-Heal Failing AWBs</button>
@@ -2425,7 +2428,7 @@
                 <a class="footer-link" href="/docs" target="_blank">API Docs</a>
             </div>
             <div class="row-gap">
-                <span class="badge badge-neutral">23 Airline Engines</span>
+                <span class="badge badge-neutral">24 Airline Engines</span>
                 <span class="mono" style="font-size:11.5px; color:var(--text-muted);">v11.0 Production</span>
             </div>
         </div>
@@ -2593,7 +2596,7 @@
                     <div class="avatar-dot" style="width:36px; height:36px; font-size:13px;">OP</div>
                     <div>
                         <div class="card-title">Operator Profile & Utilities</div>
-                        <div style="font-size:12px; color:var(--text-secondary);">System logs, supported 23-carrier directory, and API documentation links.</div>
+                        <div style="font-size:12px; color:var(--text-secondary);">System logs, supported 24-carrier directory, and API documentation links.</div>
                     </div>
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal')">Close</button>
@@ -2603,7 +2606,7 @@
                     <div class="segmented">
                         <button class="seg-btn active" onclick="switchProfileTab('alerts', this)">Active Alerts <span id="profileModalAlertCount" class="badge badge-rose" style="margin-left:4px;">0</span></button>
                         <button class="seg-btn" onclick="switchProfileTab('logs', this)">System Logs</button>
-                        <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (23)</button>
+                        <button class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (24)</button>
                         <button class="seg-btn" onclick="switchProfileTab('api', this)">API & Health</button>
                     </div>
                     <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs(); loadActiveAlerts();">Refresh</button>
@@ -2919,6 +2922,7 @@
             { prefix: '232', name: 'MASkargo (MH)', engine: 'Direct API' },
             { prefix: '074', name: 'KLM / AFKL Cargo (KL)', engine: 'Akamai HTTP/2 Block (WIP — Use Portal / Email)' },
             { prefix: '217', name: 'Thai Airways Cargo (TG)', engine: 'Track-Trace / SkyChain' },
+            { prefix: '771', name: 'Azerbaijan Airlines Cargo (J2)', engine: 'CHAMP Portal' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
@@ -4216,7 +4220,7 @@
                     <div class="kpi-card">
                         <div class="kpi-label">Unsupported (Skipped)</div>
                         <div class="kpi-value">${bd.unsupported_skipped ?? 0}</div>
-                        <div class="kpi-sub">Outside 23-carrier tracking scope</div>
+                        <div class="kpi-sub">Outside 24-carrier tracking scope</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Open System Risks</div>
