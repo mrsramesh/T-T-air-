@@ -57,6 +57,7 @@ from afkl_tracker.client import AfklCargoClient, AfklShipmentNotFoundError, Afkl
 from thai_tracker.client import ThaiCargoClient, ThaiShipmentNotFoundError, ThaiTrackingError
 from j2_tracker.client import J2CargoClient, J2ShipmentNotFoundError, J2TrackingError
 from fz_tracker.client import FZCargoClient, FZShipmentNotFoundError, FZTrackingError
+from jl_tracker.client import JLCargoClient, JLShipmentNotFoundError, JLTrackingError
 from bulk_tracker import (
     BulkCargoTracker,
     AWBExtractor,
@@ -160,6 +161,7 @@ afkl_client = AfklCargoClient()
 thai_client = ThaiCargoClient()
 j2_client = J2CargoClient()
 fz_client = FZCargoClient()
+jl_client = JLCargoClient()
 bulk_tracker = BulkCargoTracker(max_global_workers=2)
 
 
@@ -230,6 +232,8 @@ def detect_carrier(awb: str) -> str:
         return "j2"
     if cleaned.startswith("141"):
         return "fz"
+    if cleaned.startswith("131"):
+        return "jl"
     if len(cleaned) == 8:
         return "kuwait"
     return "airindia"
@@ -266,6 +270,7 @@ def health_check():
             "Thai Airways Cargo (TG) (217)",
             "Azerbaijan Airlines Cargo (J2) (771)",
             "Flydubai Cargo (FZ) (141)",
+            "Japan Airlines Cargo (JL) (131)",
         ],
     }
 
@@ -409,12 +414,15 @@ def track_shipment(
         elif target_carrier in ("fz", "flydubai"):
             res = fz_client.track(awb)
             return {"carrier": "Flydubai Cargo (FZ)", "carrier_code": "141", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
+        elif target_carrier in ("jl", "jal", "japanairlines"):
+            res = jl_client.track(awb)
+            return {"carrier": "Japan Airlines Cargo (JL)", "carrier_code": "131", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
         else:
             res = ai_client.track(awb)
             return {"carrier": "Air India Cargo", "carrier_code": "098", "data": res.model_dump() if hasattr(res, "model_dump") else res.dict()}
-    except (AWBNotFoundException, EmiratesShipmentNotFoundError, KuwaitShipmentNotFoundError, ParcelsShipmentNotFoundError, VirginShipmentNotFoundError, QatarShipmentNotFoundError, CargoFlashShipmentNotFoundError, NeosShipmentNotFoundError, IndigoShipmentNotFoundError, TurkishShipmentNotFoundError, EtihadShipmentNotFoundError, SaudiaShipmentNotFoundError, LotShipmentNotFoundError, KoreanShipmentNotFoundError, EthiopianShipmentNotFoundError, DhlShipmentNotFoundError, AnaShipmentNotFoundError, FinnairShipmentNotFoundError, UnitedShipmentNotFoundError, MaskargoShipmentNotFoundError, AfklShipmentNotFoundError, ThaiShipmentNotFoundError, J2ShipmentNotFoundError, FZShipmentNotFoundError, ValueError) as e:
+    except (AWBNotFoundException, EmiratesShipmentNotFoundError, KuwaitShipmentNotFoundError, ParcelsShipmentNotFoundError, VirginShipmentNotFoundError, QatarShipmentNotFoundError, CargoFlashShipmentNotFoundError, NeosShipmentNotFoundError, IndigoShipmentNotFoundError, TurkishShipmentNotFoundError, EtihadShipmentNotFoundError, SaudiaShipmentNotFoundError, LotShipmentNotFoundError, KoreanShipmentNotFoundError, EthiopianShipmentNotFoundError, DhlShipmentNotFoundError, AnaShipmentNotFoundError, FinnairShipmentNotFoundError, UnitedShipmentNotFoundError, MaskargoShipmentNotFoundError, AfklShipmentNotFoundError, ThaiShipmentNotFoundError, J2ShipmentNotFoundError, FZShipmentNotFoundError, JLShipmentNotFoundError, ValueError) as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except (AirIndiaTrackerException, EmiratesTrackingError, KuwaitTrackingError, ParcelsTrackingError, VirginTrackingError, QatarTrackingError, CargoFlashTrackingError, NeosTrackingError, IndigoTrackingError, TurkishTrackingError, EtihadTrackingError, SaudiaTrackingError, LotTrackingError, KoreanTrackingError, EthiopianTrackingError, DhlTrackingError, AnaTrackingError, FinnairTrackingError, UnitedTrackingError, MaskargoTrackingError, AfklTrackingError, ThaiTrackingError, J2TrackingError, FZTrackingError) as e:
+    except (AirIndiaTrackerException, EmiratesTrackingError, KuwaitTrackingError, ParcelsTrackingError, VirginTrackingError, QatarTrackingError, CargoFlashTrackingError, NeosTrackingError, IndigoTrackingError, TurkishTrackingError, EtihadTrackingError, SaudiaTrackingError, LotTrackingError, KoreanTrackingError, EthiopianTrackingError, DhlTrackingError, AnaTrackingError, FinnairTrackingError, UnitedTrackingError, MaskargoTrackingError, AfklTrackingError, ThaiTrackingError, J2TrackingError, FZTrackingError, JLTrackingError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal tracking error: {e}")
@@ -487,6 +495,9 @@ def track_batch(payload: BatchTrackRequest):
             elif target in ("fz", "flydubai"):
                 res_fz = fz_client.track(awb)
                 results[awb] = {"carrier": "Flydubai Cargo (FZ)", "status": "success", "data": res_fz.model_dump() if hasattr(res_fz, "model_dump") else res_fz.dict()}
+            elif target in ("jl", "jal", "japanairlines"):
+                res_jl = jl_client.track(awb)
+                results[awb] = {"carrier": "Japan Airlines Cargo (JL)", "status": "success", "data": res_jl.model_dump() if hasattr(res_jl, "model_dump") else res_jl.dict()}
             else:
                 results[awb] = {"carrier": "Air India Cargo", "status": "success", "data": ai_client.track(awb).model_dump() if hasattr(ai_client.track(awb), "model_dump") else ai_client.track(awb).dict()}
         except Exception as e:

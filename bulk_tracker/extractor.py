@@ -37,6 +37,7 @@ CARRIER_PREFIXES = {
     "217": ("Thai Airways Cargo (TG)", "TG"),
     "771": ("Azerbaijan Airlines Cargo (J2)", "J2"),
     "141": ("Flydubai Cargo (FZ)", "FZ"),
+    "131": ("Japan Airlines Cargo (JL)", "JL"),
 }
 
 # Extended registry of global IATA airline prefixes for recognition and polite skipping
