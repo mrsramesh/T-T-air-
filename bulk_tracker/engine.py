@@ -37,6 +37,7 @@ from thai_tracker.client import ThaiCargoClient, ThaiShipmentNotFoundError, Thai
 from j2_tracker.client import J2CargoClient, J2ShipmentNotFoundError, J2TrackingError
 from fz_tracker.client import FZCargoClient, FZShipmentNotFoundError, FZTrackingError
 from jl_tracker.client import JLCargoClient, JLShipmentNotFoundError, JLTrackingError
+from ci_tracker.client import CICargoClient, CIShipmentNotFoundError, CITrackingError
 
 from bulk_tracker.extractor import AWBExtractor, CARRIER_PREFIXES, KNOWN_GLOBAL_IATA_PREFIXES
 from bulk_tracker.models import BulkTrackingSummary, UnifiedTrackingRecord
@@ -90,6 +91,7 @@ class BulkCargoTracker:
             "771": J2CargoClient(),
             "141": FZCargoClient(),
             "131": JLCargoClient(),
+            "297": CICargoClient(),
         }
 
         # Domain level locks to prevent hammering any single airline portal
@@ -367,6 +369,12 @@ class BulkCargoTracker:
                     circuit_breaker.record_success(prefix)
                     return rec
 
+                elif prefix == "297":
+                    res = self.clients["297"].track(raw_awb)
+                    rec = CarrierDataNormalizer.normalize_ci(res, raw_awb, time.time() - t0)
+                    circuit_breaker.record_success(prefix)
+                    return rec
+
                 else:
                     return CarrierDataNormalizer.create_error_record(
                         raw_awb, f"Carrier prefix {prefix} not routed", time.time() - t0, prefix=prefix, carrier_name=carrier_name, carrier_code=carrier_code
@@ -397,6 +405,7 @@ class BulkCargoTracker:
                 J2ShipmentNotFoundError,
                 FZShipmentNotFoundError,
                 JLShipmentNotFoundError,
+                CIShipmentNotFoundError,
             ) as e:
                 # Cross-check ParcelsApp once before confirming NOT_FOUND (skip dummy 99999999)
                 if "99999999" not in raw_awb:

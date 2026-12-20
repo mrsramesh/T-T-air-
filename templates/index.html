@@ -1177,6 +1177,7 @@
                                 <option value="j2">Azerbaijan Airlines Cargo (771)</option>
                                 <option value="fz">Flydubai Cargo (141)</option>
                                 <option value="jl">Japan Airlines Cargo (131)</option>
+                                <option value="ci">China Airlines Cargo (297)</option>
                             </select>
                         </div>
                         <div class="row-gap">
@@ -1209,6 +1210,7 @@
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('771-12500865')">771-12500865 (J2 TAS)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('141-53801451')">141-53801451 (Flydubai OVB)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('131-81789256')">131-81789256 (JL HND)</button>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('297-77727974')">297-77727974 (CI AMS)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56304721')">607-56304721 (Etihad JED)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-35928502')">235-35928502 (Turkish LHR)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-36000274')">235-36000274 (Turkish FRA)</button>
@@ -1688,7 +1690,7 @@
                     </div>
 
                     <div class="pipeline-steps" id="safePipelineSteps">
-                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div id="preFilterCarrierCount" style="color:var(--text-muted); font-size:11px;">26 Airlines + 6h Cache</div></div>
+                        <div class="pipe-step" data-step="1"><strong>1. Pre-Filter</strong><div id="preFilterCarrierCount" style="color:var(--text-muted); font-size:11px;">27 Airlines + 6h Cache</div></div>
                         <div class="pipe-step" data-step="2"><strong>2. Shuffle & Plan</strong><div style="color:var(--text-muted); font-size:11px;">Anti-Pattern Ordering</div></div>
                         <div class="pipe-step" data-step="3"><strong>3. Chunk Tracking</strong><div id="pipeCurrentAwb" style="color:var(--text-muted); font-size:11px;">Serial Stealth Worker</div></div>
                         <div class="pipe-step" data-step="4"><strong>4. Human Cooldown</strong><div style="color:var(--text-muted); font-size:11px;">Random 2-7m Delay</div></div>
@@ -2338,7 +2340,7 @@
                             <option value="unknown">Parser UNKNOWN</option>
                         </select>
                         <select id="carrierPrefixFilter" class="select" style="width:auto; min-width:145px;" onchange="loadSystemProblems()">
-                            <option id="allAirlinesOption" value="ALL">All 26 Airlines</option>
+                            <option id="allAirlinesOption" value="ALL">All 27 Airlines</option>
                             <option value="016">016 (United Cargo)</option>
                             <option value="020">020 (Lufthansa)</option>
                             <option value="065">065 (Saudia)</option>
@@ -2359,6 +2361,7 @@
                             <option value="229">229 (Kuwait)</option>
                             <option value="232">232 (MASkargo)</option>
                             <option value="235">235 (Turkish)</option>
+                            <option value="297">297 (China Airlines)</option>
                             <option value="312">312 (IndiGo)</option>
                             <option value="607">607 (Etihad)</option>
                             <option value="615">615 (DHL Aviation)</option>
@@ -2434,7 +2437,7 @@
                 <a class="footer-link" href="/docs" target="_blank">API Docs</a>
             </div>
             <div class="row-gap">
-                <span id="footerAirlineCount" class="badge badge-neutral">26 Airline Engines</span>
+                <span id="footerAirlineCount" class="badge badge-neutral">27 Airline Engines</span>
                 <span class="mono" style="font-size:11.5px; color:var(--text-muted);">v11.0 Production</span>
             </div>
         </div>
@@ -2602,7 +2605,7 @@
                     <div class="avatar-dot" style="width:36px; height:36px; font-size:13px;">OP</div>
                     <div>
                         <div class="card-title">Operator Profile & Utilities</div>
-                        <div id="profileCarriersSubtitle" style="font-size:12px; color:var(--text-secondary);">System logs, supported 26-carrier directory, and API documentation links.</div>
+                        <div id="profileCarriersSubtitle" style="font-size:12px; color:var(--text-secondary);">System logs, supported 27-carrier directory, and API documentation links.</div>
                     </div>
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="closeModalById('profileModal')">Close</button>
@@ -2612,7 +2615,7 @@
                     <div class="segmented">
                         <button class="seg-btn active" onclick="switchProfileTab('alerts', this)">Active Alerts <span id="profileModalAlertCount" class="badge badge-rose" style="margin-left:4px;">0</span></button>
                         <button class="seg-btn" onclick="switchProfileTab('logs', this)">System Logs</button>
-                        <button id="profileCarriersTabBtn" class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (26)</button>
+                        <button id="profileCarriersTabBtn" class="seg-btn" onclick="switchProfileTab('carriers', this)">Supported Carriers (27)</button>
                         <button class="seg-btn" onclick="switchProfileTab('api', this)">API & Health</button>
                     </div>
                     <button class="btn btn-secondary btn-sm" onclick="loadSystemLogs(); loadActiveAlerts();">Refresh</button>
@@ -2931,6 +2934,7 @@
             { prefix: '771', name: 'Azerbaijan Airlines Cargo (J2)', engine: 'Direct API' },
             { prefix: '141', name: 'Flydubai Cargo (FZ)', engine: 'Direct OAuth API' },
             { prefix: '131', name: 'Japan Airlines Cargo (JL)', engine: 'Direct HTTP + HTML' },
+            { prefix: '297', name: 'China Airlines Cargo (CI)', engine: 'Direct GraphQL API' },
         ];
 
         let manualMode = 'single'; // 'single' | 'bulk'
@@ -4228,7 +4232,7 @@
                     <div class="kpi-card">
                         <div class="kpi-label">Unsupported (Skipped)</div>
                         <div class="kpi-value">${bd.unsupported_skipped ?? 0}</div>
-                        <div id="unsupportedCarrierScopeSub" class="kpi-sub">Outside 26-carrier tracking scope</div>
+                        <div id="unsupportedCarrierScopeSub" class="kpi-sub">Outside 27-carrier tracking scope</div>
                     </div>
                     <div class="kpi-card">
                         <div class="kpi-label">Open System Risks</div>
