@@ -49,6 +49,18 @@ class TurkishOverview(BaseModel):
 class TurkishTrackingResult(BaseModel):
     airline: str = Field("Turkish Cargo (TK)", description="Carrier Name")
     formatted_awb: str = Field(..., description="Standard formatted AWB e.g. 235-XXXXXXXX")
+    data_source: str = Field(
+        default="api",
+        description="Origin of tracking data: 'api', 'scraper_fallback', or 'scraper'",
+    )
+    fallback_used: bool = Field(
+        default=False,
+        description="True if primary direct API failed and scraper fallback was used",
+    )
+    api_error: Optional[str] = Field(
+        default=None,
+        description="Short reason primary API failed when fallback was triggered",
+    )
     overview: TurkishOverview
     flight_legs: List[TurkishFlightLeg] = Field(default_factory=list, description="Cargo reservation flight legs")
     milestones: List[TurkishMilestone] = Field(default_factory=list, description="Operational milestone events")

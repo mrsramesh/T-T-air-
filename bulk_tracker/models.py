@@ -41,6 +41,18 @@ class UnifiedTrackingRecord(BaseModel):
     # Performance & Diagnostics
     execution_time_sec: float = Field(default=0.0, description="Time taken to track this shipment in seconds")
     error_message: Optional[str] = Field(default=None, description="Error message if tracking failed")
+    source_mode: str = Field(
+        default="api",
+        description="Tracking source mode: 'api', 'scraper_fallback', or 'scraper'",
+    )
+    fallback_used: bool = Field(
+        default=False,
+        description="True if primary API failed and scraper fallback was used",
+    )
+    api_error: Optional[str] = Field(
+        default=None,
+        description="Short reason primary API failed when fallback was triggered",
+    )
     
     # Optional full underlying carrier data
     raw_data: Optional[Dict[str, Any]] = Field(default=None, description="Underlying airline-specific data model dictionary")

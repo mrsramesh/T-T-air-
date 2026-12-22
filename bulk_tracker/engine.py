@@ -4,6 +4,8 @@ Coordinates concurrent, resilient, bot-detection-proof tracking across all 10 ai
 Features domain-level concurrency limiting, random jitter, automatic retries, and unified normalization.
 """
 
+import asyncio
+import json
 import time
 import random
 import logging
@@ -11,12 +13,19 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 from typing import Callable, Dict, List, Optional, Tuple, Any
 
+import httpx
+import requests
+from pydantic import ValidationError
+
 from airindia_tracker.client import AirIndiaCargoClient
+from airindia_tracker.exceptions import AWBNotFoundException
 from cargoflash_tracker.client import CargoFlashClient, CargoFlashShipmentNotFoundError
 from emirates_tracker.client import EmiratesTrackerClient, EmiratesShipmentNotFoundError, EmiratesAuthenticationError
 from indigo_tracker.client import IndigoCargoClient, IndigoShipmentNotFoundError
 from kuwait_tracker.client import KuwaitCargoClient, KuwaitShipmentNotFoundError
+from lufthansa_tracker.browser import LufthansaBrowserTracker
 from lufthansa_tracker.client import LufthansaCargoClient
+from lufthansa_tracker.exceptions import LufthansaShipmentNotFoundError
 from neos_tracker.client import NeosCargoClient, NeosShipmentNotFoundError
 from parcels_tracker.client import ParcelsTrackerClient, ParcelsShipmentNotFoundError
 from qatar_tracker.client import QatarCargoClient, QatarShipmentNotFoundError
@@ -173,6 +182,208 @@ class BulkCargoTracker:
             logger.debug(f"ParcelsApp self-heal fallback failed for {raw_awb}: {fb_err}")
         return None
 
+    @staticmethod
+    def _is_genuine_not_found(err: Optional[Exception] = None, res: Any = None) -> bool:
+        """Return True if the API explicitly confirmed the AWB does not exist."""
+        if res is not None:
+            avail = getattr(res, "availabilityDetails", None)
+            if isinstance(avail, dict) and avail.get("isAvailable") is False:
+                return True
+        if err is None:
+            return False
+        if isinstance(
+            err,
+            (
+                PFShipmentNotFoundError,
+                BRShipmentNotFoundError,
+                LufthansaShipmentNotFoundError,
+                AWBNotFoundException,
+                TurkishShipmentNotFoundError,
+            ),
+        ):
+            return True
+        msg = str(err).lower()
+        return any(tok in msg for tok in ("404", "no shipment found", "shipment not found", "not found"))
+
+    @staticmethod
+    def _is_recoverable_api_error(err: Exception) -> bool:
+        """Return True for technical/recoverable API errors that warrant scraper fallback."""
+        if isinstance(
+            err,
+            (
+                TimeoutError,
+                ConnectionError,
+                httpx.TimeoutException,
+                httpx.RequestError,
+                requests.Timeout,
+                requests.RequestException,
+                json.JSONDecodeError,
+                ValidationError,
+                ValueError,
+                KeyError,
+                TypeError,
+            ),
+        ):
+            return True
+        msg = str(err).lower()
+        return any(
+            tok in msg
+            for tok in (
+                "timeout",
+                "timed out",
+                "401",
+                "403",
+                "429",
+                "500",
+                "502",
+                "503",
+                "504",
+                "admin.user.notloggedin",
+                "request rejected",
+                "altcha",
+                "captcha",
+                "network",
+                "connection",
+                "json",
+                "schema",
+                "blocked",
+            )
+        )
+
+    def _run_scraper_fallback(
+        self,
+        prefix: str,
+        raw_awb: str,
+        t0: float,
+        carrier_name: str,
+        carrier_code: str,
+        api_error: str,
+    ) -> Optional[UnifiedTrackingRecord]:
+        """Execute existing scraper layer as fallback and tag source_mode='scraper_fallback'."""
+        rec: Optional[UnifiedTrackingRecord] = None
+        if prefix == "020":
+            scraped = LufthansaBrowserTracker().scrape_tracking_data(raw_awb)
+            rec = CarrierDataNormalizer.normalize_lufthansa(scraped, raw_awb, time.time() - t0)
+        elif prefix == "235":
+            scraped_tk = self.clients["235"].track(raw_awb, mode="scraper_only")
+            rec = CarrierDataNormalizer.normalize_turkish(scraped_tk, raw_awb, time.time() - t0)
+        else:
+            rec = self._try_parcels_fallback(raw_awb, t0, prefix, carrier_name)
+
+        if rec is not None:
+            rec.source_mode = "scraper_fallback"
+            rec.fallback_used = True
+            rec.api_error = api_error[:240]
+            circuit_breaker.record_success(prefix)
+        return rec
+
+    def _track_api_first_with_fallback(
+        self,
+        prefix: str,
+        raw_awb: str,
+        t0: float,
+        carrier_name: str,
+        carrier_code: str,
+    ) -> UnifiedTrackingRecord:
+        """
+        Unified API-First with Automatic Scraper Fallback strategy for:
+        Pathfinder (46 prefixes), EVA Air (695), Lufthansa (020), and Air India (098).
+        """
+        client = self.clients[prefix]
+        try:
+            if prefix == "020":
+                try:
+                    res = client.track(raw_awb, mode="api_only")
+                except TypeError:
+                    res = client.track(raw_awb)
+                if self._is_genuine_not_found(res=res):
+                    return CarrierDataNormalizer.create_error_record(
+                        raw_awb,
+                        f"Shipment {raw_awb} not found (availabilityDetails.isAvailable=False)",
+                        time.time() - t0,
+                        prefix=prefix,
+                        carrier_name=carrier_name,
+                        carrier_code=carrier_code,
+                        status_override="NOT_FOUND",
+                    )
+                rec = CarrierDataNormalizer.normalize_lufthansa(res, raw_awb, time.time() - t0)
+            elif prefix == "098":
+                try:
+                    res = client.track(raw_awb, mode="api_only")
+                except TypeError:
+                    res = client.track(raw_awb)
+                rec = CarrierDataNormalizer.normalize_airindia(res, raw_awb, time.time() - t0)
+            elif prefix == "235":
+                try:
+                    res = client.track(raw_awb, mode="api_only")
+                except TypeError:
+                    res = client.track(raw_awb)
+                rec = CarrierDataNormalizer.normalize_turkish(res, raw_awb, time.time() - t0)
+            elif prefix == "695":
+                res = client.track(raw_awb)
+                rec = CarrierDataNormalizer.normalize_br(res, raw_awb, time.time() - t0)
+            else:
+                res = client.track(raw_awb)
+                rec = CarrierDataNormalizer.normalize_pathfinder(res, raw_awb, time.time() - t0)
+
+            rec.source_mode = "api"
+            rec.fallback_used = False
+            rec.api_error = None
+            circuit_breaker.record_success(prefix)
+            return rec
+
+        except Exception as api_err:
+            if self._is_genuine_not_found(err=api_err):
+                return CarrierDataNormalizer.create_error_record(
+                    raw_awb,
+                    str(api_err),
+                    time.time() - t0,
+                    prefix=prefix,
+                    carrier_name=carrier_name,
+                    carrier_code=carrier_code,
+                    status_override="NOT_FOUND",
+                )
+
+            if not self._is_recoverable_api_error(api_err):
+                raise
+
+            api_error_type = type(api_err).__name__
+            short_reason = f"{api_error_type}: {str(api_err)[:180]}"
+            logger.warning(
+                f"API failure for awb={raw_awb} prefix={prefix} api_error_type={api_error_type} "
+                f"- falling back to scraper ({api_err})"
+            )
+            circuit_breaker.record_failure(prefix, str(api_err))
+
+            try:
+                fb_rec = self._run_scraper_fallback(
+                    prefix=prefix,
+                    raw_awb=raw_awb,
+                    t0=t0,
+                    carrier_name=carrier_name,
+                    carrier_code=carrier_code,
+                    api_error=short_reason,
+                )
+                if fb_rec is not None:
+                    return fb_rec
+                scraper_err_msg = "Scraper fallback returned no record"
+            except Exception as scraper_err:
+                scraper_err_msg = f"{type(scraper_err).__name__}: {scraper_err}"
+                logger.error(f"Scraper fallback also failed for awb={raw_awb} prefix={prefix}: {scraper_err_msg}")
+
+            err_rec = CarrierDataNormalizer.create_error_record(
+                raw_awb,
+                f"API failed ({short_reason}); Scraper fallback failed ({scraper_err_msg})",
+                time.time() - t0,
+                prefix=prefix,
+                carrier_name=carrier_name,
+                carrier_code=carrier_code,
+            )
+            err_rec.source_mode = "scraper_fallback"
+            err_rec.fallback_used = True
+            err_rec.api_error = short_reason
+            return err_rec
+
     def track_single(self, raw_awb: str, max_retries: int = 2) -> UnifiedTrackingRecord:
         """
         Tracks a single AWB safely with automatic retry on transient network errors.
@@ -267,23 +478,14 @@ class BulkCargoTracker:
                     circuit_breaker.record_success(prefix)
                     return rec
 
-                elif prefix == "020":
-                    res = self.clients["020"].track(raw_awb)
-                    rec = CarrierDataNormalizer.normalize_lufthansa(res, raw_awb, time.time() - t0)
-                    circuit_breaker.record_success(prefix)
-                    return rec
-
-                elif prefix == "098":
-                    res = self.clients["098"].track(raw_awb)
-                    rec = CarrierDataNormalizer.normalize_airindia(res, raw_awb, time.time() - t0)
-                    circuit_breaker.record_success(prefix)
-                    return rec
-
-                elif prefix == "235":
-                    res = self.clients["235"].track(raw_awb)
-                    rec = CarrierDataNormalizer.normalize_turkish(res, raw_awb, time.time() - t0)
-                    circuit_breaker.record_success(prefix)
-                    return rec
+                elif prefix in ("020", "098", "235", "695") or isinstance(self.clients.get(prefix), PathfinderClient):
+                    return self._track_api_first_with_fallback(
+                        prefix=prefix,
+                        raw_awb=raw_awb,
+                        t0=t0,
+                        carrier_name=carrier_name,
+                        carrier_code=carrier_code,
+                    )
 
                 elif prefix == "607":
                     res = self.clients["607"].track(raw_awb)
@@ -381,17 +583,14 @@ class BulkCargoTracker:
                     circuit_breaker.record_success(prefix)
                     return rec
 
-                elif prefix == "695":
-                    res = self.clients["695"].track(raw_awb)
-                    rec = CarrierDataNormalizer.normalize_br(res, raw_awb, time.time() - t0)
-                    circuit_breaker.record_success(prefix)
-                    return rec
-
                 elif isinstance(self.clients.get(prefix), PathfinderClient):
-                    res = self.clients[prefix].track(raw_awb)
-                    rec = CarrierDataNormalizer.normalize_pathfinder(res, raw_awb, time.time() - t0)
-                    circuit_breaker.record_success(prefix)
-                    return rec
+                    return self._track_api_first_with_fallback(
+                        prefix=prefix,
+                        raw_awb=raw_awb,
+                        t0=t0,
+                        carrier_name=carrier_name,
+                        carrier_code=carrier_code,
+                    )
 
                 else:
                     return CarrierDataNormalizer.create_error_record(
@@ -503,6 +702,69 @@ class BulkCargoTracker:
         ordered_records = [records_map[i] for i in range(total_count)]
 
         # Aggregate summary metrics
+        total_time = round(time.time() - t_batch_start, 2)
+        deliv = sum(1 for r in ordered_records if r.status == "DELIVERED")
+        transit = sum(1 for r in ordered_records if r.status in ("IN_TRANSIT", "DEPARTED", "ARRIVED", "BOOKED", "ACCEPTED"))
+        not_found = sum(1 for r in ordered_records if r.status == "NOT_FOUND")
+        unreachable = sum(1 for r in ordered_records if r.status == "UNREACHABLE")
+        skipped = sum(1 for r in ordered_records if r.status == "SKIPPED")
+        errors = sum(1 for r in ordered_records if r.status == "ERROR")
+        success = sum(1 for r in ordered_records if r.status in ("DELIVERED", "IN_TRANSIT", "DEPARTED", "ARRIVED", "BOOKED", "ACCEPTED"))
+
+        return BulkTrackingSummary(
+            total_requested=total_count,
+            total_successful=success,
+            total_delivered=deliv,
+            total_in_transit=transit,
+            total_not_found=not_found,
+            total_unreachable=unreachable,
+            total_skipped=skipped,
+            total_errors=errors,
+            total_time_sec=total_time,
+            records=ordered_records,
+        )
+
+    async def track_batch_async(
+        self,
+        awb_inputs: List[str],
+        max_concurrency: int = 4,
+        progress_callback: Optional[Callable[[int, int, UnifiedTrackingRecord], None]] = None,
+    ) -> BulkTrackingSummary:
+        """
+        Async batch tracking with asyncio.Semaphore concurrency guard (default 4).
+        Isolates per-AWB failures so one failing shipment never aborts the rest of the batch.
+        """
+        t_batch_start = time.time()
+        cleaned_awbs = [AWBExtractor.clean_awb(a) for a in awb_inputs if str(a).strip()]
+        total_count = len(cleaned_awbs)
+        sem = asyncio.Semaphore(max(1, max_concurrency))
+        completed_count = 0
+        lock = asyncio.Lock()
+
+        async def _run_one(idx: int, awb: str) -> Tuple[int, UnifiedTrackingRecord]:
+            nonlocal completed_count
+            async with sem:
+                try:
+                    rec = await asyncio.to_thread(self.track_single, awb)
+                except Exception as ex:
+                    rec = CarrierDataNormalizer.create_error_record(
+                        awb, f"Unexpected tracking failure: {ex}", 0.0
+                    )
+                if progress_callback:
+                    async with lock:
+                        completed_count += 1
+                        try:
+                            progress_callback(completed_count, total_count, rec)
+                        except Exception:
+                            pass
+                return idx, rec
+
+        results = await asyncio.gather(
+            *(_run_one(i, awb) for i, awb in enumerate(cleaned_awbs)),
+            return_exceptions=False,
+        )
+        ordered_records = [rec for _, rec in sorted(results, key=lambda x: x[0])]
+
         total_time = round(time.time() - t_batch_start, 2)
         deliv = sum(1 for r in ordered_records if r.status == "DELIVERED")
         transit = sum(1 for r in ordered_records if r.status in ("IN_TRANSIT", "DEPARTED", "ARRIVED", "BOOKED", "ACCEPTED"))

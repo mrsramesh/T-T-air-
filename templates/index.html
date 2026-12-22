@@ -1196,6 +1196,7 @@
                     <!-- Quick Samples Bar -->
                     <div class="row-gap" style="margin-top:12px; gap:8px; flex-wrap:wrap; align-items:center;">
                         <span class="kpi-label" style="font-size:11px; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); font-weight:700;">⚡ Quick Samples:</span>
+                        <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-53399323')">235-53399323 (TK AMM)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('235-53399780')">235-53399780 (Turkish UBN)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('065-4710-2484')">065-4710-2484 (Saudia IST)</button>
                         <button class="btn btn-secondary btn-sm mono" style="font-size:11px; padding:3px 8px;" onclick="quickLoadAwb('607-56316061')">607-56316061 (Etihad MXP)</button>
@@ -3356,7 +3357,10 @@
                         <td>${escHtml(r.origin || '-')} → ${escHtml(r.destination || '-')}</td>
                         <td class="mono">${escHtml(r.flight_number || r.flight_code || '-')}</td>
                         <td class="mono">${escHtml(r.pieces ?? '-')} / ${escHtml(r.weight ?? r.gross_weight ?? '-')}</td>
-                        <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
+                        <td>
+                            <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
+                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                        </td>
                         <td style="max-width:260px;">${escHtml(r.latest_event || r.status_description || '-')}</td>
                         <td>
                             <div class="row-gap" style="gap:6px; flex-wrap:nowrap;">
@@ -3556,6 +3560,7 @@
                             <td class="mono">${escHtml(getRecordPiecesDisplay(r))} / ${escHtml(r.gross_weight ?? '-')}</td>
                             <td>
                                 <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
+                                ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
                                 ${r.discrepancy_flag ? '<span class="badge badge-rose" style="margin-left:4px;">Claim Alert</span>' : ''}
                                 ${r.is_delayed_24h ? '<span class="badge badge-amber" style="margin-left:4px;">Delayed 24h+</span>' : ''}
                             </td>
@@ -3732,7 +3737,10 @@
                         <td>${escHtml(r.source || '-')} → ${escHtml(r.destination || '-')}</td>
                         <td class="mono">${escHtml(r.flight_code || '-')}</td>
                         <td class="mono">${escHtml(getRecordPiecesDisplay(r))} / ${escHtml(r.gross_weight ?? '-')}</td>
-                        <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
+                        <td>
+                            <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
+                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                        </td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
                         <td>
                             <div class="row-gap" style="gap:6px; flex-wrap:nowrap;">
@@ -3810,7 +3818,10 @@
                     <tr>
                         <td class="mono" style="font-weight:600;">${escHtml(r.awb_no || '-')}</td>
                         <td>${escHtml(r.carrier_name || '-')}</td>
-                        <td><span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span></td>
+                        <td>
+                            <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
+                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                        </td>
                         <td style="max-width:320px; font-size:12px;" title="${escHtml(r.status_detail || r.latest_activity || '')}">${escHtml(r.status_detail || r.latest_activity || r.last_error || (r.direction_transition && !r.direction_transition.includes('--- → ---') ? r.direction_transition : '') || '-')}</td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
                         <td><button class="btn btn-secondary btn-sm" onclick="retryUnreachable('${escHtml(r.awb_clean || r.awb_no)}')">Retry</button></td>

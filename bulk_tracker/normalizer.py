@@ -298,6 +298,8 @@ class CarrierDataNormalizer:
         dest_code = ov.destination.code if hasattr(ov.destination, "code") else str(ov.destination)
         fl_str = ", ".join(dict.fromkeys(f.flight_number.strip() for f in res.flights if getattr(f, "flight_number", None))) if res.flights else None
         raw_dict = res.model_dump() if hasattr(res, "model_dump") else res.dict()
+        ds = getattr(res, "data_source", "api")
+        src_mode = "scraper_fallback" if ds == "scraper" and getattr(res, "fallback_used", False) else ("scraper" if ds == "scraper" else "api")
         return UnifiedTrackingRecord(
             awb=ov.formatted_awb,
             raw_input=raw_input,
@@ -317,6 +319,9 @@ class CarrierDataNormalizer:
             latest_location=dest_code if status_category == "DELIVERED" else orig_code,
             consignee_issued_to=None,
             execution_time_sec=round(elapsed_sec, 3),
+            source_mode=src_mode,
+            fallback_used=bool(getattr(res, "fallback_used", False)),
+            api_error=getattr(res, "api_error", None),
             raw_data=raw_dict,
         )
 
@@ -354,6 +359,9 @@ class CarrierDataNormalizer:
         status_category = cls._classify_status(ov.status)
         fl_str = ", ".join(dict.fromkeys(f.flight_no for f in res.flight_legs if getattr(f, "flight_no", None))) if res.flight_legs else None
         raw_dict = res.model_dump() if hasattr(res, "model_dump") else res.dict()
+        ds = getattr(res, "data_source", "api")
+        fb = bool(getattr(res, "fallback_used", False))
+        src_mode = "scraper_fallback" if (ds in ("scraper", "scraper_fallback") and fb) else ("scraper" if ds == "scraper" else "api")
         return UnifiedTrackingRecord(
             awb=ov.formatted_awb,
             raw_input=raw_input,
@@ -373,6 +381,9 @@ class CarrierDataNormalizer:
             latest_location=ov.destination if status_category == "DELIVERED" else (ov.origin if status_category != "UNREACHABLE" else "Carrier Direct Link Available"),
             consignee_issued_to=ov.consignee_issued_to,
             execution_time_sec=round(elapsed_sec, 3),
+            source_mode=src_mode,
+            fallback_used=fb,
+            api_error=getattr(res, "api_error", None),
             raw_data=raw_dict,
         )
 

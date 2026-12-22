@@ -9,10 +9,16 @@ AIRLINE_PREFIX = "235"
 AIRLINE_CODE = "TK"
 
 TURKISH_CARGO_BASE_URL = "https://www.turkishcargo.com"
+TK_API_URL = "https://www.turkishcargo.com/api/proxy/onlineServices/shipmentTracking"
 TURKISH_CARGO_TRACKING_URL = "https://www.turkishcargo.com/en/cargo-tracking"
 TURKISH_CARGO_DIRECT_URL = "https://www.turkishcargo.com/en/cargo-tracking?awbPrefix={prefix}&awbNumber={serial}"
 PARCELSAPP_DIRECT_URL = "https://parcelsapp.com/en/tracking/{prefix}-{serial}"
 TRACK_TRACE_CARGO_URL = "https://www.track-trace.com/aircargo"
+
+# Rate-limiting & retry defaults (override via TurkishCargoClient args or TK_MIN_DELAY_SEC)
+DEFAULT_MIN_DELAY_SEC = 1.2
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_BACKOFF_BASE_SEC = 1.5
 
 # Enterprise Proxy Configuration (Supports HTTP, HTTPS, SOCKS5, and Rotating Residential Proxies)
 DEFAULT_PROXY = os.environ.get("TURKISH_CARGO_PROXY") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")

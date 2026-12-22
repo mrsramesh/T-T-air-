@@ -7,6 +7,11 @@ API_ENDPOINT = "https://api-external.lufthansa-cargo.com/stp/shipments-details"
 AIRLINE_PREFIX = "020"
 AIRLINE_NAME = "Lufthansa Cargo"
 
+# Rate-limiting & retry defaults (override via LufthansaCargoClient args or LH_MIN_DELAY_SEC)
+DEFAULT_MIN_DELAY_SEC = 1.2
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_BACKOFF_BASE_SEC = 1.5
+
 IATA_EVENT_MAP = {
     "RCS": "Received Cargo from Shipper (Accepted at Origin)",
     "BKD": "Shipment Booked",

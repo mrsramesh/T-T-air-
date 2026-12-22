@@ -1,55 +1,128 @@
 """
 Lufthansa Cargo Production Client.
-Fast, reliable direct REST API client for Lufthansa Cargo eTracking data.
+API-first REST client with thread-safe manual delay / rate-limit protection,
+exponential backoff retries, and Playwright DOM scraper fallback.
 """
 
-import re
+import json
 import logging
-from typing import Dict, Any, List, Optional
+import os
+import random
+import re
+import threading
+import time
+from typing import Any, Dict, List, Literal, Optional
+
 import requests
 
-from .constants import API_ENDPOINT, AIRLINE_PREFIX, IATA_EVENT_MAP
+from .browser import LufthansaBrowserTracker
+from .constants import (
+    AIRLINE_PREFIX,
+    API_ENDPOINT,
+    DEFAULT_BACKOFF_BASE_SEC,
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_MIN_DELAY_SEC,
+    IATA_EVENT_MAP,
+)
+from .exceptions import (
+    LufthansaNetworkError,
+    LufthansaRateLimitError,
+    LufthansaShipmentNotFoundError,
+    LufthansaTrackingError,
+    LufthansaValidationError,
+)
 from .models import (
     LufthansaAirport,
-    LufthansaFlight,
-    LufthansaStatusEvent,
     LufthansaBookingSegment,
+    LufthansaFlight,
     LufthansaOverview,
+    LufthansaStatusEvent,
     LufthansaTrackingResult,
 )
 
 logger = logging.getLogger("lufthansa_tracker")
 
+TrackingMode = Literal["auto", "api_only", "scraper_only"]
+
 
 class LufthansaCargoClient:
-    """Client for tracking Lufthansa Cargo shipments."""
+    """
+    Production client for tracking Lufthansa Cargo (020) shipments.
 
-    def __init__(self, timeout: int = 30):
+    Features:
+    - Direct REST API first (`api-external.lufthansa-cargo.com/stp/shipments-details/{awb}`)
+    - Thread-safe manual delay (`min_delay_sec`) to avoid hitting API rate limits
+    - Automatic retry with `Retry-After` / exponential backoff + jitter on 429 & 5xx
+    - Automatic fallback to Stealth Browser API fetch (on 403) and Playwright DOM Scraper
+    - Explicit `data_source` ('api' | 'api_stealth_browser' | 'scraper') on every result
+    """
+
+    def __init__(
+        self,
+        timeout: int = 30,
+        min_delay_sec: Optional[float] = None,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        backoff_base_sec: float = DEFAULT_BACKOFF_BASE_SEC,
+        mode: TrackingMode = "auto",
+        enable_scraper_fallback: bool = True,
+    ):
+        if mode not in ("auto", "api_only", "scraper_only"):
+            raise ValueError(f"Invalid mode '{mode}'. Expected 'auto', 'api_only', or 'scraper_only'.")
+
+        if min_delay_sec is None:
+            env_delay = os.getenv("LH_MIN_DELAY_SEC")
+            try:
+                min_delay_sec = float(env_delay) if env_delay is not None else DEFAULT_MIN_DELAY_SEC
+            except ValueError:
+                min_delay_sec = DEFAULT_MIN_DELAY_SEC
+
         self.timeout = timeout
+        self.min_delay_sec = max(0.0, float(min_delay_sec))
+        self.max_retries = max(1, int(max_retries))
+        self.backoff_base_sec = max(0.1, float(backoff_base_sec))
+        self.mode: TrackingMode = mode
+        self.enable_scraper_fallback = enable_scraper_fallback
+
+        self._rate_limit_lock = threading.Lock()
+        self._last_request_ts: float = 0.0
+
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": (
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             ),
             "Accept": "application/json, text/plain, */*",
             "Origin": "https://www.lufthansa-cargo.com",
-            "Referer": "https://www.lufthansa-cargo.com/en/eservices/etracking",
+            "Referer": "https://www.lufthansa-cargo.com/",
         })
+
+    def _apply_manual_delay(self) -> None:
+        """Enforce a thread-safe minimum delay between outbound API requests."""
+        if self.min_delay_sec <= 0:
+            return
+        with self._rate_limit_lock:
+            now = time.monotonic()
+            elapsed = now - self._last_request_ts
+            if self._last_request_ts > 0 and elapsed < self.min_delay_sec:
+                sleep_for = self.min_delay_sec - elapsed
+                logger.debug(f"Rate-limit guard: sleeping {sleep_for:.2f}s before next Lufthansa API call.")
+                time.sleep(sleep_for)
+            self._last_request_ts = time.monotonic()
 
     @staticmethod
     def normalize_awb(awb_input: str) -> tuple[str, str]:
         """
         Normalize AWB input into (airline_prefix, 8_digit_serial).
         Accepts: '020-04585280', '020 04585280', '02004585280', or '04585280'.
-        Returns: ('020', '04585280') and standard formatted '020-04585280'.
+        Returns: ('020', '04585280').
         """
         if not awb_input or not isinstance(awb_input, str):
-            raise ValueError("AWB number cannot be empty.")
+            raise LufthansaValidationError("AWB number cannot be empty.")
 
         cleaned = re.sub(r"[\s\-_]+", "", awb_input.strip())
         if not cleaned.isdigit():
-            raise ValueError(f"Invalid AWB '{awb_input}': contains non-numeric characters.")
+            raise LufthansaValidationError(f"Invalid AWB '{awb_input}': contains non-numeric characters.")
 
         if len(cleaned) == 8:
             prefix = AIRLINE_PREFIX
@@ -57,8 +130,12 @@ class LufthansaCargoClient:
         elif len(cleaned) == 11:
             prefix = cleaned[:3]
             serial = cleaned[3:]
+            if prefix != AIRLINE_PREFIX:
+                raise LufthansaValidationError(
+                    f"Invalid AWB prefix '{prefix}' for '{awb_input}'. Expected '{AIRLINE_PREFIX}' (Lufthansa Cargo)."
+                )
         else:
-            raise ValueError(
+            raise LufthansaValidationError(
                 f"Invalid AWB length for '{awb_input}'. Expected 8 or 11 digits."
             )
 
@@ -69,27 +146,126 @@ class LufthansaCargoClient:
         """Format into standard display format e.g. '020-04585280'."""
         return f"{prefix}-{serial}"
 
+    def _fetch_via_api(self, url: str, formatted: str) -> Dict[str, Any]:
+        """
+        Call the direct Lufthansa Cargo REST API with manual delay,
+        429 Retry-After handling, and exponential backoff on transient failures.
+        """
+        last_error: Optional[Exception] = None
+
+        for attempt in range(self.max_retries):
+            self._apply_manual_delay()
+            try:
+                resp = self.session.get(url, timeout=self.timeout)
+            except requests.RequestException as exc:
+                last_error = LufthansaNetworkError(
+                    f"Network error communicating with Lufthansa Cargo API for {formatted}: {exc}"
+                )
+                if attempt < self.max_retries - 1:
+                    wait = self.backoff_base_sec * (2 ** attempt) + random.uniform(0.1, 0.4)
+                    logger.warning(
+                        f"Lufthansa API network error for {formatted} (attempt {attempt + 1}/{self.max_retries}), "
+                        f"retrying in {wait:.2f}s: {exc}"
+                    )
+                    time.sleep(wait)
+                    continue
+                raise last_error from exc
+
+            if resp.status_code == 200:
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    raise LufthansaTrackingError(
+                        f"Invalid JSON returned by Lufthansa Cargo API for AWB {formatted}: {exc}"
+                    ) from exc
+                if not isinstance(data, dict):
+                    raise LufthansaTrackingError(
+                        f"Unexpected API payload type ({type(data).__name__}) for AWB {formatted}."
+                    )
+                return data
+
+            if resp.status_code == 404:
+                raise LufthansaShipmentNotFoundError(f"No shipment found for AWB {formatted}.")
+
+            if resp.status_code == 403:
+                raise LufthansaTrackingError(f"Lufthansa Cargo API returned HTTP 403 (WAF/blocked) for {formatted}.")
+
+            if resp.status_code == 429:
+                retry_after_raw = resp.headers.get("Retry-After")
+                try:
+                    retry_after = float(retry_after_raw) if retry_after_raw else 0.0
+                except ValueError:
+                    retry_after = 0.0
+                wait = max(retry_after, self.backoff_base_sec * (2 ** attempt)) + random.uniform(0.1, 0.5)
+                last_error = LufthansaRateLimitError(
+                    f"Lufthansa Cargo API rate limit hit (HTTP 429) for {formatted}."
+                )
+                if attempt < self.max_retries - 1:
+                    logger.warning(
+                        f"Lufthansa API 429 rate limit for {formatted} (attempt {attempt + 1}/{self.max_retries}), "
+                        f"backing off {wait:.2f}s."
+                    )
+                    time.sleep(wait)
+                    continue
+                raise last_error
+
+            if resp.status_code in (500, 502, 503, 504):
+                last_error = LufthansaTrackingError(
+                    f"Lufthansa Cargo API server error (HTTP {resp.status_code}) for {formatted}."
+                )
+                if attempt < self.max_retries - 1:
+                    wait = self.backoff_base_sec * (2 ** attempt) + random.uniform(0.1, 0.4)
+                    logger.warning(
+                        f"Lufthansa API HTTP {resp.status_code} for {formatted} "
+                        f"(attempt {attempt + 1}/{self.max_retries}), retrying in {wait:.2f}s."
+                    )
+                    time.sleep(wait)
+                    continue
+                raise last_error
+
+            raise LufthansaTrackingError(
+                f"Lufthansa Cargo API returned unexpected HTTP {resp.status_code} for {formatted}."
+            )
+
+        raise last_error or LufthansaTrackingError(f"Lufthansa Cargo API failed for {formatted}.")
+
     def _fetch_via_stealth_browser(self, api_url: str, full_awb: str, formatted: str) -> Dict[str, Any]:
         """Stealth Playwright fallback when Lufthansa Cargo WAF returns 403 to plain requests."""
         from bulk_tracker.browser_manager import BrowserManager
 
         with BrowserManager.launch_stealth_page(headless=True, timeout_ms=45000) as (page, ctx, _browser):
             try:
-                nav_resp = page.goto("https://www.lufthansa-cargo.com/en/eservices/etracking", wait_until="load", timeout=40000)
+                nav_resp = page.goto(
+                    "https://www.lufthansa-cargo.com/en/eservices/etracking",
+                    wait_until="load",
+                    timeout=40000,
+                )
                 if nav_resp is not None and nav_resp.status == 403:
-                    raise RuntimeError("Lufthansa Cargo landing page blocked in stealth browser (HTTP 403).")
+                    raise LufthansaTrackingError("Lufthansa Cargo landing page blocked in stealth browser (HTTP 403).")
                 try:
                     page.wait_for_load_state("networkidle", timeout=8000)
                 except Exception:
                     pass
                 page.wait_for_timeout(1500)
+            except LufthansaTrackingError:
+                raise
             except Exception as nav_err:
                 nav_msg = str(nav_err)
-                if any(tok in nav_msg for tok in ("ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED", "ERR_PROXY_", "ERR_INTERNET_DISCONNECTED", "ERR_ACCESS_DENIED", "ERR_TUNNEL_", "HTTP 403")):
-                    raise RuntimeError(f"Lufthansa Cargo portal unreachable in browser: {nav_msg}") from nav_err
+                if any(
+                    tok in nav_msg
+                    for tok in (
+                        "ERR_NAME_NOT_RESOLVED",
+                        "ERR_CONNECTION_REFUSED",
+                        "ERR_PROXY_",
+                        "ERR_INTERNET_DISCONNECTED",
+                        "ERR_ACCESS_DENIED",
+                        "ERR_TUNNEL_",
+                        "HTTP 403",
+                    )
+                ):
+                    raise LufthansaTrackingError(f"Lufthansa Cargo portal unreachable in browser: {nav_msg}") from nav_err
                 logger.debug(f"Lufthansa eTracking landing slow: {nav_err}")
 
-            # Retry evaluate if page triggers a delayed JS redirect/challenge
             result = None
             last_err = None
             for attempt in range(3):
@@ -116,7 +292,6 @@ class LufthansaCargoClient:
                             pass
                         page.wait_for_timeout(1500)
                         continue
-                    # Fallback to Playwright APIRequestContext sharing browser cookies
                     try:
                         api_resp = ctx.request.get(
                             api_url,
@@ -130,50 +305,32 @@ class LufthansaCargoClient:
                         result = {"status": api_resp.status, "text": api_resp.text()}
                         break
                     except Exception as ctx_err:
-                        raise RuntimeError(
+                        raise LufthansaTrackingError(
                             f"Lufthansa stealth fetch failed ({eval_err}); context request also failed: {ctx_err}"
                         ) from eval_err
 
             if result is None and last_err:
-                raise last_err
+                raise LufthansaTrackingError(str(last_err)) from last_err
 
             status_code = int((result or {}).get("status") or 0)
             if status_code == 404:
-                raise ValueError(f"No shipment found for AWB {formatted}.")
+                raise LufthansaShipmentNotFoundError(f"No shipment found for AWB {formatted}.")
             if status_code != 200:
-                raise RuntimeError(f"Lufthansa Cargo API blocked even in stealth browser (HTTP {status_code}).")
-            import json as _json
-            return _json.loads(result["text"])
+                raise LufthansaTrackingError(
+                    f"Lufthansa Cargo API blocked even in stealth browser (HTTP {status_code})."
+                )
+            return json.loads(result["text"])
 
-    def track(self, awb_input: str) -> LufthansaTrackingResult:
-        """Track a Lufthansa Cargo shipment by AWB number."""
-        prefix, serial = self.normalize_awb(awb_input)
-        full_awb = f"{prefix}{serial}"
-        formatted = self.format_awb(prefix, serial)
-
-        url = f"{API_ENDPOINT}/{full_awb}"
-
-        data = None
-        try:
-            resp = self.session.get(url, timeout=self.timeout)
-            if resp.status_code == 404:
-                raise ValueError(f"No shipment found for AWB {formatted}.")
-            if resp.status_code == 403:
-                logger.warning(f"Lufthansa API returned 403 for {formatted}; attempting stealth Playwright fallback.")
-                data = self._fetch_via_stealth_browser(url, full_awb, formatted)
-            else:
-                resp.raise_for_status()
-                data = resp.json()
-        except requests.RequestException as e:
-            if "403" in str(e):
-                data = self._fetch_via_stealth_browser(url, full_awb, formatted)
-            else:
-                raise RuntimeError(f"Network error communicating with Lufthansa Cargo API: {e}")
-
-        if not isinstance(data, dict):
-            raise RuntimeError(f"Invalid response from Lufthansa Cargo API for AWB {formatted}.")
-
-        # Parse Overview
+    @staticmethod
+    def _parse_api_response(
+        data: Dict[str, Any],
+        full_awb: str,
+        formatted: str,
+        data_source: str = "api",
+        fallback_used: bool = False,
+        api_error: Optional[str] = None,
+    ) -> LufthansaTrackingResult:
+        """Parse Lufthansa Cargo JSON payload into LufthansaTrackingResult."""
         awb_details = data.get("awbDetails") or {}
         orig = awb_details.get("originAirport") or {}
         dest = awb_details.get("destinationAirport") or {}
@@ -187,12 +344,10 @@ class LufthansaCargoClient:
                     raw_latest = ev_code
         latest_event = raw_latest or "UNKNOWN"
 
-        # Last event message descriptor
         last_desc = awb_details.get("lastEventMessageDescriptor") or {}
         last_flight = last_desc.get("flight") or {}
         desig = last_flight.get("flightDesignator") or {}
         flight_str = f"{desig.get('carrierCode', '')}{desig.get('flightNumber', '')}"
-        fl_date = last_flight.get("flightDate", "")
         fl_orig = (last_flight.get("originAirport") or {}).get("airportCode", "")
         fl_dest = (last_flight.get("destinationAirport") or {}).get("airportCode", "")
 
@@ -220,8 +375,7 @@ class LufthansaCargoClient:
             actual_availability_time=awb_details.get("actualTimeOfAvailability"),
         )
 
-        # Parse Flight Information
-        flights = []
+        flights: List[LufthansaFlight] = []
         for fl in data.get("flightInformation") or []:
             fl_orig_data = fl.get("originAirport") or {}
             fl_dest_data = fl.get("destinationAirport") or {}
@@ -229,8 +383,14 @@ class LufthansaCargoClient:
                 LufthansaFlight(
                     flight_number=fl.get("flightNumber") or "",
                     flight_date=fl.get("flightDate"),
-                    origin=LufthansaAirport(code=fl_orig_data.get("airportCode", ""), name=fl_orig_data.get("airportName")),
-                    destination=LufthansaAirport(code=fl_dest_data.get("airportCode", ""), name=fl_dest_data.get("airportName")),
+                    origin=LufthansaAirport(
+                        code=fl_orig_data.get("airportCode", ""),
+                        name=fl_orig_data.get("airportName"),
+                    ),
+                    destination=LufthansaAirport(
+                        code=fl_dest_data.get("airportCode", ""),
+                        name=fl_dest_data.get("airportName"),
+                    ),
                     scheduled_departure=fl.get("scheduledDepartureTime"),
                     actual_departure=fl.get("actualDepartureTime"),
                     scheduled_arrival=fl.get("scheduledArrivalTime"),
@@ -239,14 +399,12 @@ class LufthansaCargoClient:
                 )
             )
 
-        # Parse Status History (statusHistories)
-        status_events = []
+        status_events: List[LufthansaStatusEvent] = []
         for sh_item in data.get("statusHistories") or []:
             code = sh_item.get("cargoEventType") or ""
             station_info = sh_item.get("stationAirport") or {}
             station_code = station_info.get("airportCode", "")
 
-            # Check actual vs planned
             actual = sh_item.get("actualCargoEvent") or {}
             planned = sh_item.get("planedCargoEvent") or {}
 
@@ -258,7 +416,11 @@ class LufthansaCargoClient:
 
             fl_obj = sh_item.get("flight") or {}
             fl_desig = fl_obj.get("flightDesignator") or {}
-            fl_code = f"{fl_desig.get('carrierCode', '')}{fl_desig.get('flightNumber', '')}" if fl_desig else None
+            fl_code = (
+                f"{fl_desig.get('carrierCode', '')}{fl_desig.get('flightNumber', '')}"
+                if fl_desig
+                else None
+            )
 
             status_events.append(
                 LufthansaStatusEvent(
@@ -274,8 +436,7 @@ class LufthansaCargoClient:
                 )
             )
 
-        # Parse Booking Segments
-        booking_segments = []
+        booking_segments: List[LufthansaBookingSegment] = []
         last_booking = (data.get("bookingDetailsInformation") or {}).get("lastBookingDetails") or {}
         for b_seg in last_booking.get("bookingSegments") or []:
             fl_obj = b_seg.get("flight") or {}
@@ -301,8 +462,101 @@ class LufthansaCargoClient:
         return LufthansaTrackingResult(
             awb_number=full_awb,
             formatted_awb=formatted,
+            data_source=data_source,
+            fallback_used=fallback_used,
+            api_error=api_error,
             overview=overview,
             flights=flights,
             status_history=status_events,
             booking_segments=booking_segments,
         )
+
+    def track(
+        self,
+        awb_input: str,
+        mode: Optional[TrackingMode] = None,
+        enable_scraper_fallback: Optional[bool] = None,
+    ) -> LufthansaTrackingResult:
+        """
+        Track a Lufthansa Cargo (020) shipment by AWB number.
+
+        Modes:
+        - 'auto' (default): Try direct REST API first; if it fails (403, 429, 5xx, network),
+          fall back to stealth browser API fetch (on 403) and/or Playwright DOM scraper.
+        - 'api_only': Only use direct REST API (never invoke browser/scraper).
+        - 'scraper_only': Skip direct REST API and use Playwright DOM scraper directly.
+        """
+        active_mode = mode or self.mode
+        if active_mode not in ("auto", "api_only", "scraper_only"):
+            raise ValueError(f"Invalid mode '{active_mode}'. Expected 'auto', 'api_only', or 'scraper_only'.")
+
+        use_fallback = self.enable_scraper_fallback if enable_scraper_fallback is None else enable_scraper_fallback
+
+        prefix, serial = self.normalize_awb(awb_input)
+        full_awb = f"{prefix}{serial}"
+        formatted = self.format_awb(prefix, serial)
+        url = f"{API_ENDPOINT}/{full_awb}"
+
+        if active_mode == "scraper_only":
+            logger.info(f"Tracking {formatted} in scraper_only mode.")
+            result = LufthansaBrowserTracker().scrape_tracking_data(full_awb)
+            result.fallback_used = False
+            result.data_source = "scraper"
+            return result
+
+        # Primary: Direct REST API
+        try:
+            data = self._fetch_via_api(url, formatted)
+            return self._parse_api_response(
+                data,
+                full_awb=full_awb,
+                formatted=formatted,
+                data_source="api",
+                fallback_used=False,
+            )
+        except (LufthansaShipmentNotFoundError, LufthansaValidationError):
+            raise
+        except Exception as api_err:
+            if active_mode == "api_only" or not use_fallback:
+                raise
+
+            api_err_msg = str(api_err)
+            logger.warning(
+                f"Primary Lufthansa API failed for {formatted} ({api_err_msg}); "
+                "initiating fallback."
+            )
+
+            # If WAF 403 blocked plain requests, try stealth browser API fetch first
+            if "403" in api_err_msg:
+                try:
+                    stealth_data = self._fetch_via_stealth_browser(url, full_awb, formatted)
+                    return self._parse_api_response(
+                        stealth_data,
+                        full_awb=full_awb,
+                        formatted=formatted,
+                        data_source="api_stealth_browser",
+                        fallback_used=True,
+                        api_error=api_err_msg,
+                    )
+                except LufthansaShipmentNotFoundError:
+                    raise
+                except Exception as stealth_err:
+                    logger.warning(
+                        f"Stealth browser API fetch also failed for {formatted} ({stealth_err}); "
+                        "falling back to Playwright DOM scraper."
+                    )
+
+            # Final fallback: Playwright DOM scraper
+            try:
+                scraped = LufthansaBrowserTracker().scrape_tracking_data(full_awb)
+                scraped.data_source = "scraper"
+                scraped.fallback_used = True
+                scraped.api_error = api_err_msg
+                return scraped
+            except LufthansaShipmentNotFoundError:
+                raise
+            except Exception as scraper_err:
+                raise LufthansaTrackingError(
+                    f"Both Lufthansa API and DOM scraper fallback failed for {formatted}. "
+                    f"API error: {api_err_msg} | Scraper error: {scraper_err}"
+                ) from scraper_err

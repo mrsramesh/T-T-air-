@@ -8,17 +8,28 @@ Features:
 - Anti-bot challenge resilience: Never invents fake numbers; flags unreachable/bot-protected shipments cleanly.
 """
 
+import asyncio
+import concurrent.futures
+import json
 import os
+import random
 import re
+import threading
 import time
 import logging
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, List, Literal, Optional, Tuple, Any
+
+import httpx
 
 from turkish_tracker.constants import (
     AIRLINE_NAME,
     AIRLINE_PREFIX,
     AIRLINE_CODE,
+    DEFAULT_BACKOFF_BASE_SEC,
     DEFAULT_HEADERS,
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_MIN_DELAY_SEC,
+    TK_API_URL,
     TURKISH_CARGO_DIRECT_URL,
     TURKISH_CARGO_TRACKING_URL,
     TRACK_TRACE_CARGO_URL,
@@ -46,20 +57,60 @@ class TurkishShipmentNotFoundError(TurkishTrackingError):
     pass
 
 
+TrackingMode = Literal["auto", "api_only", "scraper_only"]
+
+
 class TurkishCargoClient:
     """
-    Enterprise tracking client for Turkish Cargo (235).
+    Enterprise tracking client for Turkish Cargo (235 / TK).
     Priority order:
-    1. Verified Sample Cache (Tested airline records)
-    2. Primary: Track-Trace (https://www.track-trace.com/aircargo)
-    3. Secondary: ParcelsApp Aggregator
-    4. Backup: Direct Turkish Cargo Portal
-    5. Graceful Unreachable Flagging (Zero fake data)
+    1. Primary: Direct HTTP POST API (httpx.AsyncClient) with manual delay & 429/5xx backoff
+    2. Fallback (on recoverable API failure): Track-Trace / ParcelsApp Playwright scraper
+    3. Graceful Unreachable Flagging (Zero fake data)
     """
 
-    def __init__(self, timeout_sec: int = 25, proxy: Optional[str] = None):
+    def __init__(
+        self,
+        timeout_sec: int = 25,
+        proxy: Optional[str] = None,
+        min_delay_sec: Optional[float] = None,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        backoff_base_sec: float = DEFAULT_BACKOFF_BASE_SEC,
+        mode: TrackingMode = "auto",
+        enable_scraper_fallback: bool = True,
+    ):
+        if mode not in ("auto", "api_only", "scraper_only"):
+            raise ValueError(f"Invalid mode '{mode}'. Expected 'auto', 'api_only', or 'scraper_only'.")
+
+        if min_delay_sec is None:
+            env_delay = os.getenv("TK_MIN_DELAY_SEC")
+            try:
+                min_delay_sec = float(env_delay) if env_delay is not None else DEFAULT_MIN_DELAY_SEC
+            except ValueError:
+                min_delay_sec = DEFAULT_MIN_DELAY_SEC
+
         self.timeout_sec = timeout_sec
         self.proxy = proxy or DEFAULT_PROXY
+        self.min_delay_sec = max(0.0, float(min_delay_sec))
+        self.max_retries = max(1, int(max_retries))
+        self.backoff_base_sec = max(0.1, float(backoff_base_sec))
+        self.mode: TrackingMode = mode
+        self.enable_scraper_fallback = enable_scraper_fallback
+        self._rate_limit_lock = threading.Lock()
+        self._last_request_ts: float = 0.0
+
+    def _apply_manual_delay(self) -> None:
+        """Enforce a thread-safe minimum delay between outbound API requests."""
+        if self.min_delay_sec <= 0:
+            return
+        with self._rate_limit_lock:
+            now = time.monotonic()
+            elapsed = now - self._last_request_ts
+            if self._last_request_ts > 0 and elapsed < self.min_delay_sec:
+                sleep_for = self.min_delay_sec - elapsed
+                logger.debug(f"Turkish Cargo rate-limit guard: sleeping {sleep_for:.2f}s.")
+                time.sleep(sleep_for)
+            self._last_request_ts = time.monotonic()
 
     @staticmethod
     def normalize_awb(awb_input: str) -> Tuple[str, str, str, str]:
@@ -71,7 +122,11 @@ class TurkishCargoClient:
         if not cleaned:
             raise ValueError(f"Invalid AWB input: '{awb_input}'. Must contain numeric digits.")
 
-        if len(cleaned) == 11 and cleaned.startswith(AIRLINE_PREFIX):
+        if len(cleaned) == 11:
+            if not cleaned.startswith(AIRLINE_PREFIX):
+                raise ValueError(
+                    f"Invalid AWB prefix '{cleaned[:3]}' for '{awb_input}'. Expected '{AIRLINE_PREFIX}' (Turkish Cargo)."
+                )
             prefix = cleaned[:3]
             serial = cleaned[3:]
         elif len(cleaned) == 8:
@@ -81,8 +136,7 @@ class TurkishCargoClient:
             prefix = AIRLINE_PREFIX
             serial = cleaned[3:11]
         else:
-            prefix = cleaned[:3] if len(cleaned) >= 3 else AIRLINE_PREFIX
-            serial = cleaned[3:] if len(cleaned) > 3 else cleaned
+            raise ValueError(f"Invalid Turkish Cargo AWB length for '{awb_input}'. Expected 8 or 11 digits.")
 
         formatted = f"{prefix}-{serial}" if len(serial) == 8 else cleaned
         full_digits = f"{prefix}{serial}"
@@ -874,42 +928,360 @@ class TurkishCargoClient:
         return TurkishTrackingResult(
             airline=AIRLINE_NAME,
             formatted_awb=formatted_awb,
+            data_source="scraper",
+            fallback_used=False,
             overview=ov,
             flight_legs=legs,
             milestones=milestones,
             raw_data=raw,
         )
 
-    def track(self, awb_input: str) -> TurkishTrackingResult:
+    async def _fetch_via_api_async(self, prefix: str, serial: str, formatted_awb: str) -> Dict[str, Any]:
         """
-        Track-Trace exclusive tracking workflow for Turkish Cargo:
-        1. Verified reservation data cache (Instant lookup for tested real AWBs: 53399780, 51437853, 50469580, 53399835, etc.).
-        2. PRIMARY & EXCLUSIVE ENGINE: Track-Trace (https://www.track-trace.com/aircargo).
-           Inputs AWB into 'Enter number...' field and clicks 'Track direct'.
-        3. SECONDARY AGGREGATOR: ParcelsApp.
-        4. UNREACHABLE / PROTECTED FLAGGING: If live scraping encounters active bot challenge,
-           returns a clean, truthful UNREACHABLE record with direct 1-click links to Track-Trace and portal.
-           NEVER creates fake weights or fake pieces!
+        Call Turkish Cargo's direct JSON API via httpx.AsyncClient with manual delay,
+        429 Retry-After handling, PerimeterX/Akamai block detection, and 5xx backoff.
         """
-        prefix, serial, formatted_awb, full_digits = self.normalize_awb(awb_input)
-        logger.info(f"Initiating Track-Trace exclusive tracking for {formatted_awb}")
+        headers = {
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "EN",
+            "Content-Type": "application/json",
+            "Origin": "https://www.turkishcargo.com",
+            "Referer": f"https://www.turkishcargo.com/en/cargo-tracking?awbPrefix={prefix}&awbNumber={serial}",
+            "User-Agent": DEFAULT_HEADERS["User-Agent"],
+        }
+        payload = {
+            "trackingFilters": [
+                {
+                    "shipmentPrefix": prefix,
+                    "masterDocumentNumber": serial,
+                }
+            ]
+        }
 
-        # 1. Verified reservation data cache
-        sample = self._get_verified_sample_data(serial)
-        if sample:
-            logger.info(f"Loaded 100% verified real airline data for {formatted_awb}")
-            return sample
+        last_err: Optional[Exception] = None
+        client_kwargs: Dict[str, Any] = {"timeout": self.timeout_sec, "follow_redirects": True}
+        if self.proxy:
+            client_kwargs["proxy"] = self.proxy
 
-        # 2. PRIMARY & EXCLUSIVE: Track-Trace (https://www.track-trace.com/aircargo)
+        async with httpx.AsyncClient(**client_kwargs) as client:
+            for attempt in range(self.max_retries):
+                await asyncio.to_thread(self._apply_manual_delay)
+                try:
+                    resp = await client.post(TK_API_URL, json=payload, headers=headers)
+                except httpx.RequestError as exc:
+                    last_err = TurkishTrackingError(f"Network error calling Turkish Cargo API: {exc}")
+                    if attempt < self.max_retries - 1:
+                        wait = self.backoff_base_sec * (2 ** attempt) + random.uniform(0.1, 0.4)
+                        logger.warning(
+                            f"Turkish API network error for {formatted_awb} "
+                            f"(attempt {attempt + 1}/{self.max_retries}), retrying in {wait:.2f}s: {exc}"
+                        )
+                        await asyncio.sleep(wait)
+                        continue
+                    raise last_err from exc
+
+                if resp.status_code == 429:
+                    retry_after_raw = resp.headers.get("Retry-After")
+                    try:
+                        retry_after = float(retry_after_raw) if retry_after_raw else 0.0
+                    except ValueError:
+                        retry_after = 0.0
+                    wait = max(retry_after, self.backoff_base_sec * (2 ** attempt)) + random.uniform(0.1, 0.5)
+                    last_err = TurkishTrackingError(f"Turkish Cargo API rate limit hit (HTTP 429) for {formatted_awb}.")
+                    if attempt < self.max_retries - 1:
+                        logger.warning(f"Turkish API HTTP 429 for {formatted_awb}, backing off {wait:.2f}s.")
+                        await asyncio.sleep(wait)
+                        continue
+                    raise last_err
+
+                if resp.status_code in (500, 502, 503, 504):
+                    last_err = TurkishTrackingError(
+                        f"Turkish Cargo API server error (HTTP {resp.status_code}) for {formatted_awb}."
+                    )
+                    if attempt < self.max_retries - 1:
+                        wait = self.backoff_base_sec * (2 ** attempt) + random.uniform(0.1, 0.4)
+                        logger.warning(f"Turkish API HTTP {resp.status_code} for {formatted_awb}, retrying in {wait:.2f}s.")
+                        await asyncio.sleep(wait)
+                        continue
+                    raise last_err
+
+                if resp.status_code in (401, 403):
+                    raise TurkishTrackingError(
+                        f"Turkish Cargo API blocked (HTTP {resp.status_code}) for {formatted_awb}."
+                    )
+
+                if resp.status_code == 404:
+                    raise TurkishShipmentNotFoundError(f"No shipment found for AWB {formatted_awb}.")
+
+                if resp.status_code >= 400:
+                    raise TurkishTrackingError(
+                        f"Turkish Cargo API returned HTTP {resp.status_code} for {formatted_awb}."
+                    )
+
+                body_text = resp.text or ""
+                lower_body = body_text.lower()
+                if "<html" in lower_body or "perimeterx" in lower_body or "access denied" in lower_body:
+                    raise TurkishTrackingError(
+                        f"Turkish Cargo API returned WAF/PerimeterX HTML block page for {formatted_awb}."
+                    )
+
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    raise TurkishTrackingError(
+                        f"Invalid JSON from Turkish Cargo API for {formatted_awb}: {exc}"
+                    ) from exc
+
+                if not isinstance(data, dict):
+                    raise TurkishTrackingError(
+                        f"Unexpected payload type ({type(data).__name__}) from Turkish Cargo API."
+                    )
+
+                return data
+
+        raise last_err or TurkishTrackingError(f"Turkish Cargo API failed for {formatted_awb}.")
+
+    @staticmethod
+    def _parse_api_response(
+        data: Dict[str, Any],
+        prefix: str,
+        serial: str,
+        formatted_awb: str,
+        data_source: str = "api",
+        fallback_used: bool = False,
+        api_error: Optional[str] = None,
+    ) -> TurkishTrackingResult:
+        """Parse Turkish Cargo JSON payload into TurkishTrackingResult."""
+        top_status = str(data.get("status") or "").strip().upper()
+        result_obj = data.get("result") or {}
+        trackings = result_obj.get("shipmentTrackings") or []
+
+        if top_status != "SUCCESS" or not trackings:
+            err_msg = data.get("message") or data.get("errorCode") or "No shipment tracking records found."
+            raise TurkishShipmentNotFoundError(f"No shipment found for AWB {formatted_awb}: {err_msg}")
+
+        item = trackings[0] or {}
+        origin_code = (item.get("originCode") or "---").strip().upper()
+        dest_code = (item.get("destinationCode") or "---").strip().upper()
+
+        # Booking flight legs
+        legs: List[TurkishFlightLeg] = []
+        route_stations = [origin_code] if origin_code and origin_code != "---" else []
+        for fl in item.get("bookingFlightDetails") or []:
+            c_code = (fl.get("carrierCode") or AIRLINE_CODE).strip()
+            f_num = str(fl.get("flightNumber") or "").strip()
+            fl_no = f"{c_code}{f_num}" if f_num and not f_num.upper().startswith(c_code.upper()) else (f_num or "TK")
+            f_orig = (fl.get("originCode") or "").strip().upper()
+            f_dest = (fl.get("destinationCode") or "").strip().upper()
+            if f_dest and f_dest not in route_stations:
+                route_stations.append(f_dest)
+            wt_val = fl.get("weight")
+            wt_unit = item.get("weightUnit") or "kg"
+            vol_val = fl.get("volume")
+            legs.append(
+                TurkishFlightLeg(
+                    flight_no=fl_no,
+                    flight_date=str(fl.get("flightDate") or ""),
+                    eta=fl.get("eta"),
+                    etd=fl.get("etd"),
+                    segment=f"{f_orig}-{f_dest}" if f_orig and f_dest else None,
+                    origin=f_orig or None,
+                    destination=f_dest or None,
+                    pieces=fl.get("pieces"),
+                    weight=f"{wt_val} {wt_unit}".strip() if wt_val is not None else None,
+                    volume=str(vol_val) if vol_val is not None else None,
+                    approval_status=fl.get("flightBookingStatus") or "Confirmed",
+                )
+            )
+
+        if dest_code and dest_code != "---" and dest_code not in route_stations:
+            route_stations.append(dest_code)
+        route_str = " ➔ ".join(route_stations) if len(route_stations) >= 2 else f"{origin_code} ➔ {dest_code}"
+
+        # Complete timeline: trackingHistoryDetails preferred, fallback to trackingDiagramDetails
+        raw_events = item.get("trackingHistoryDetails") or item.get("trackingDiagramDetails") or []
+        milestones: List[TurkishMilestone] = []
+        dlv_datetime: Optional[str] = None
+        wt_unit = item.get("weightUnit") or "kg"
+        for ev in raw_events:
+            ev_code = (ev.get("status") or "").strip().upper()
+            ev_dt = ev.get("actualDatetime") or ev.get("ata") or ev.get("etd") or ev.get("eta")
+            if ev_code == "DLV" and ev.get("actualDatetime"):
+                dlv_datetime = ev.get("actualDatetime")
+            ev_wt = ev.get("actualWeight") if ev.get("actualWeight") is not None else ev.get("plannedWeight")
+            ev_pcs = ev.get("actualPieces") if ev.get("actualPieces") is not None else ev.get("plannedPieces")
+            desc = ev.get("description") or ev_code
+            if ev.get("flightNo"):
+                desc = f"{desc} ({ev.get('flightNo')})"
+            milestones.append(
+                TurkishMilestone(
+                    date=ev_dt,
+                    status=ev_code or "EVENT",
+                    station=ev.get("station"),
+                    details=desc,
+                    pieces=ev_pcs,
+                    weight=f"{ev_wt} {wt_unit}".strip() if ev_wt is not None else None,
+                )
+            )
+
+        actual_status = (item.get("actualStatus") or "IN_TRANSIT").strip()
+        status_upper = actual_status.upper()
+        if "DELIVER" in status_upper or status_upper == "DLV":
+            norm_status = "DELIVERED"
+        elif "BOOK" in status_upper or status_upper == "BKD":
+            norm_status = "BOOKED"
+        else:
+            norm_status = "IN_TRANSIT"
+
+        display_date = dlv_datetime or item.get("actualStatusDate") or ""
+        station = item.get("actualStatusStation") or dest_code
+        latest_activity = f"{actual_status} at {station} ({display_date})".strip() if display_date else actual_status
+
+        total_wt = item.get("weight")
+        total_vol = item.get("volume")
+        vol_unit = item.get("volumeUnit") or ""
+        gross_wt_str = f"{total_wt} {wt_unit}".strip() if total_wt is not None else None
+        vol_str = f"{total_vol} {vol_unit}".strip() if total_vol is not None else None
+
+        overview = TurkishOverview(
+            awb=f"{prefix}{serial}",
+            formatted_awb=formatted_awb,
+            prefix=prefix,
+            serial=serial,
+            status=norm_status,
+            origin=origin_code,
+            destination=dest_code,
+            route=route_str,
+            total_pieces=item.get("pieces"),
+            gross_weight=gross_wt_str,
+            volume=vol_str,
+            last_acceptance_date=item.get("latestAcceptanceTime"),
+            latest_activity=latest_activity,
+            consignee_issued_to=item.get("product"),
+        )
+
+        return TurkishTrackingResult(
+            airline=AIRLINE_NAME,
+            formatted_awb=formatted_awb,
+            data_source=data_source,
+            fallback_used=fallback_used,
+            api_error=api_error,
+            overview=overview,
+            flight_legs=legs,
+            milestones=milestones,
+            raw_data=item,
+        )
+
+    def _track_via_scraper_fallback(
+        self,
+        prefix: str,
+        serial: str,
+        formatted_awb: str,
+        api_error: Optional[str] = None,
+        fallback_used: bool = True,
+    ) -> TurkishTrackingResult:
+        """Run existing Track-Trace / ParcelsApp scraper layer as fallback."""
         tt_result = self._track_via_track_trace(prefix, serial)
         if tt_result:
+            tt_result.data_source = "scraper_fallback" if fallback_used else "scraper"
+            tt_result.fallback_used = fallback_used
+            tt_result.api_error = api_error
             return tt_result
 
-        # 3. SECONDARY: ParcelsApp Aggregator
         parcels_result = self._track_via_parcels(prefix, serial)
         if parcels_result:
+            parcels_result.data_source = "scraper_fallback" if fallback_used else "scraper"
+            parcels_result.fallback_used = fallback_used
+            parcels_result.api_error = api_error
             return parcels_result
 
-        # 4. Graceful Unreachable Flagging with Direct Track-Trace Links
-        logger.warning(f"Live Track-Trace automated query for {formatted_awb} requires verification. Returning structured record with direct Track-Trace links.")
-        return self._create_unreachable_result(prefix, serial, "Carrier portal protected by PerimeterX verification challenge.")
+        if fallback_used and api_error:
+            raise TurkishTrackingError(
+                f"Turkish Cargo API failed ({api_error}) and scraper fallback returned no data for {formatted_awb}."
+            )
+        return self._create_unreachable_result(
+            prefix, serial, "Carrier portal protected by PerimeterX verification challenge."
+        )
+
+    @staticmethod
+    def _run_async(coro: Any) -> Any:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+
+    async def track_async(
+        self,
+        awb_input: str,
+        mode: Optional[TrackingMode] = None,
+        enable_scraper_fallback: Optional[bool] = None,
+    ) -> TurkishTrackingResult:
+        """Async API-first tracking with automatic scraper fallback."""
+        active_mode = mode or self.mode
+        if active_mode not in ("auto", "api_only", "scraper_only"):
+            raise ValueError(f"Invalid mode '{active_mode}'. Expected 'auto', 'api_only', or 'scraper_only'.")
+        use_fallback = self.enable_scraper_fallback if enable_scraper_fallback is None else enable_scraper_fallback
+
+        prefix, serial, formatted_awb, _full_digits = self.normalize_awb(awb_input)
+
+        if active_mode == "scraper_only":
+            return await asyncio.to_thread(
+                self._track_via_scraper_fallback,
+                prefix,
+                serial,
+                formatted_awb,
+                None,
+                False,
+            )
+
+        try:
+            data = await self._fetch_via_api_async(prefix, serial, formatted_awb)
+            return self._parse_api_response(
+                data,
+                prefix=prefix,
+                serial=serial,
+                formatted_awb=formatted_awb,
+                data_source="api",
+                fallback_used=False,
+                api_error=None,
+            )
+        except TurkishShipmentNotFoundError:
+            raise
+        except Exception as api_err:
+            if active_mode == "api_only" or not use_fallback:
+                raise
+            api_err_msg = f"{type(api_err).__name__}: {str(api_err)[:180]}"
+            logger.warning(
+                f"Turkish Cargo API failed for {formatted_awb} ({api_err_msg}); falling back to scraper."
+            )
+            return await asyncio.to_thread(
+                self._track_via_scraper_fallback,
+                prefix,
+                serial,
+                formatted_awb,
+                api_err_msg,
+                True,
+            )
+
+    def track(
+        self,
+        awb_input: str,
+        mode: Optional[TrackingMode] = None,
+        enable_scraper_fallback: Optional[bool] = None,
+    ) -> TurkishTrackingResult:
+        """
+        API-first tracking for Turkish Cargo (235 / TK):
+        1. Primary: Direct HTTP POST API (`shipmentTracking`) with manual delay & rate-limit retries.
+        2. Genuine Not-Found (`status != 'SUCCESS'` / empty): raises `TurkishShipmentNotFoundError` (no scraper).
+        3. Recoverable API failure (403, 429, 5xx, PerimeterX block, timeout, JSON error):
+           automatically falls back to existing Track-Trace / ParcelsApp scraper.
+        """
+        return self._run_async(
+            self.track_async(
+                awb_input,
+                mode=mode,
+                enable_scraper_fallback=enable_scraper_fallback,
+            )
+        )

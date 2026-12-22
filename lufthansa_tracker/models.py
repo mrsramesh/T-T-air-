@@ -71,6 +71,18 @@ class LufthansaTrackingResult(BaseModel):
     awb_number: str
     formatted_awb: str
     airline: str = "Lufthansa Cargo (020)"
+    data_source: str = Field(
+        default="api",
+        description="Source used to obtain tracking data: 'api', 'api_stealth_browser', or 'scraper'",
+    )
+    fallback_used: bool = Field(
+        default=False,
+        description="True if primary direct API failed and a fallback mechanism was used",
+    )
+    api_error: Optional[str] = Field(
+        default=None,
+        description="Error message from primary API when fallback was triggered",
+    )
     overview: LufthansaOverview
     flights: List[LufthansaFlight] = Field(
         default_factory=list, description="Flight movements and schedule"

@@ -62,6 +62,18 @@ class ShipmentOverview(BaseModel):
 class TrackingResult(BaseModel):
     awb_number: str
     formatted_awb: str
+    data_source: str = Field(
+        default="api",
+        description="Origin of tracking data: 'api' or 'scraper_fallback'",
+    )
+    fallback_used: bool = Field(
+        default=False,
+        description="True if primary GraphQL API failed and fallback was used",
+    )
+    api_error: Optional[str] = Field(
+        default=None,
+        description="Short reason primary API failed when fallback was triggered",
+    )
     overview: ShipmentOverview
     tracking_view: List[FlightSegment] = Field(
         default_factory=list,
