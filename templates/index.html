@@ -1353,6 +1353,7 @@
                             <span id="awbDisplay" class="mono" style="font-size:20px; font-weight:800;"></span>
                             <button id="btnCopyAwb" class="btn btn-secondary btn-sm" onclick="copyCurrentAwb()">Copy AWB</button>
                             <span id="statusPill" class="badge badge-neutral">-</span>
+                            <span id="singleSourceBadge" class="badge badge-neutral hidden"></span>
                             <span id="singleCacheBadge" class="badge badge-sky hidden"></span>
                         </div>
                         <div class="row-gap" style="gap:8px; flex-wrap:wrap;">
@@ -3177,6 +3178,31 @@
             pill.textContent = norm.status;
             pill.className = `badge ${statusBadgeClass(norm.status)}`;
 
+            const srcBadge = document.getElementById('singleSourceBadge');
+            if (srcBadge) {
+                const rawSrc = (data.data_source || data.source_mode || payload.data_source || payload.source_mode || '').toLowerCase();
+                const fbUsed = Boolean(data.fallback_used || payload.fallback_used);
+                const apiErr = data.api_error || payload.api_error || '';
+                if (rawSrc === 'scraper_fallback' || (rawSrc === 'scraper' && fbUsed) || rawSrc === 'api_stealth_browser') {
+                    srcBadge.textContent = rawSrc === 'api_stealth_browser' ? '🕷️ STEALTH FALLBACK' : '🕷️ SCRAPER FALLBACK';
+                    srcBadge.className = 'badge badge-amber';
+                    srcBadge.title = apiErr ? `API failed: ${apiErr}` : 'Fetched via scraper fallback';
+                    srcBadge.classList.remove('hidden');
+                } else if (rawSrc === 'scraper') {
+                    srcBadge.textContent = '🕷️ SCRAPER';
+                    srcBadge.className = 'badge badge-amber';
+                    srcBadge.title = 'Fetched via browser/HTML scraper';
+                    srcBadge.classList.remove('hidden');
+                } else if (rawSrc === 'api') {
+                    srcBadge.textContent = '⚡ API';
+                    srcBadge.className = 'badge badge-emerald';
+                    srcBadge.title = 'Fetched directly from carrier API';
+                    srcBadge.classList.remove('hidden');
+                } else {
+                    srcBadge.classList.add('hidden');
+                }
+            }
+
             const cacheBadge = document.getElementById('singleCacheBadge');
             if (payload.cached) {
                 const remMin = payload.remaining_minutes || 0;
@@ -3359,7 +3385,7 @@
                         <td class="mono">${escHtml(r.pieces ?? '-')} / ${escHtml(r.weight ?? r.gross_weight ?? '-')}</td>
                         <td>
                             <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
-                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-emerald' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${r.source_mode === 'api' ? '⚡ API' : (r.source_mode === 'scraper_fallback' ? '🕷️ SCRAPER FALLBACK' : '🕷️ ' + escHtml(r.source_mode.toUpperCase()))}</span>` : ''}
                         </td>
                         <td style="max-width:260px;">${escHtml(r.latest_event || r.status_description || '-')}</td>
                         <td>
@@ -3560,7 +3586,7 @@
                             <td class="mono">${escHtml(getRecordPiecesDisplay(r))} / ${escHtml(r.gross_weight ?? '-')}</td>
                             <td>
                                 <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
-                                ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                                ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-emerald' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${r.source_mode === 'api' ? '⚡ API' : (r.source_mode === 'scraper_fallback' ? '🕷️ SCRAPER FALLBACK' : '🕷️ ' + escHtml(r.source_mode.toUpperCase()))}</span>` : ''}
                                 ${r.discrepancy_flag ? '<span class="badge badge-rose" style="margin-left:4px;">Claim Alert</span>' : ''}
                                 ${r.is_delayed_24h ? '<span class="badge badge-amber" style="margin-left:4px;">Delayed 24h+</span>' : ''}
                             </td>
@@ -3739,7 +3765,7 @@
                         <td class="mono">${escHtml(getRecordPiecesDisplay(r))} / ${escHtml(r.gross_weight ?? '-')}</td>
                         <td>
                             <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
-                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-emerald' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${r.source_mode === 'api' ? '⚡ API' : (r.source_mode === 'scraper_fallback' ? '🕷️ SCRAPER FALLBACK' : '🕷️ ' + escHtml(r.source_mode.toUpperCase()))}</span>` : ''}
                         </td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
                         <td>
@@ -3820,7 +3846,7 @@
                         <td>${escHtml(r.carrier_name || '-')}</td>
                         <td>
                             <span class="badge ${statusBadgeClass(r.status)}">${escHtml(r.status || '-')}</span>
-                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-sky' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${escHtml(r.source_mode === 'scraper_fallback' ? 'SCRAPER FALLBACK' : r.source_mode.toUpperCase())}</span>` : ''}
+                            ${r.source_mode ? `<span class="badge ${r.source_mode === 'api' ? 'badge-emerald' : 'badge-amber'}" style="margin-left:4px;" title="${escHtml(r.api_error || '')}">${r.source_mode === 'api' ? '⚡ API' : (r.source_mode === 'scraper_fallback' ? '🕷️ SCRAPER FALLBACK' : '🕷️ ' + escHtml(r.source_mode.toUpperCase()))}</span>` : ''}
                         </td>
                         <td style="max-width:320px; font-size:12px;" title="${escHtml(r.status_detail || r.latest_activity || '')}">${escHtml(r.status_detail || r.latest_activity || r.last_error || (r.direction_transition && !r.direction_transition.includes('--- → ---') ? r.direction_transition : '') || '-')}</td>
                         <td><span class="badge badge-neutral">${escHtml(r.source_sheet_label || 'Central')}</span></td>
